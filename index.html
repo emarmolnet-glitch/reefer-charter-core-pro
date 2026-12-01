@@ -49480,8 +49480,10 @@ function scheduleReactiveEngine() {
             const cargoQty = parseFloat(document.getElementById('cargo-qty')?.value) || 0;
             const metodoEstiba = getMetodoEstibaActual();
             const metodoDescarga = getMetodoDescargaActual();
-            const dPort = calcularDiasPuertoPorEstiba(cargoQty, parseFloat(document.getElementById('rate-load')?.value) || calcularRitmoEfectivo('pol'), metodoEstiba, readNumeroGruasPuerto('pol')) +
-                calcularDiasPuertoPorEstiba(cargoQty, parseFloat(document.getElementById('rate-disch')?.value) || calcularRitmoEfectivo('pod'), metodoDescarga, readNumeroGruasPuerto('pod'));
+            const rateLoad = parseFloat(document.getElementById('rate-load')?.value) || (typeof calcularRitmoEfectivo === 'function' ? calcularRitmoEfectivo('pol') : 0) || State.loadRate || 1000;
+            const rateDisch = parseFloat(document.getElementById('rate-disch')?.value) || (typeof calcularRitmoEfectivo === 'function' ? calcularRitmoEfectivo('pod') : 0) || State.dischRate || 1500;
+            const dPort = calcularDiasPuertoPorEstiba(cargoQty, rateLoad, metodoEstiba, readNumeroGruasPuerto('pol')) +
+                calcularDiasPuertoPorEstiba(cargoQty, rateDisch, metodoDescarga, readNumeroGruasPuerto('pod'));
 
             // 2. Perform local algorithmic calculation (Low, Medium, High delay estimates)
             const highRiskCountries = ['UA', 'RU', 'IL', 'YE', 'SY', 'LY', 'SO', 'TW'];
