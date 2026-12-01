@@ -176,69 +176,92 @@ export function normalizeAisStreamSnapshot(value: unknown): UnknownRecord {
   };
 }
 
-async function fetchAisStreamSnapshot(target: string | number[][][], timeoutMs = 4_000): Promise<UnknownRecord | null> {
-  const apiKey = String(process.env.AISSTREAM_API_KEY || process.env.AISTREAM_API_KEY || "").trim();
-  if (!apiKey) return null;
-  const isMmsi = typeof target === "string" && /^\d{9}$/.test(target);
-  const isBbox = Array.isArray(target) && target.length > 0;
-  if (!isMmsi && !isBbox) return null;
-  const endpoint = String(process.env.AISSTREAM_WS_URL || "wss://stream.aisstream.io/v0/stream").trim();
-  const WebSocketClient = createRequire(`${process.cwd()}/package.json`)("ws") as AisStreamSocketConstructor;
+export async function fetchOpenWatersVesselSnapshot(mmsiValue: string, timeoutMs = 6_000): Promise<UnknownRecord | null> {
+  const mmsi = digitsOnly(mmsiValue);
+  if (mmsi.length !== 9) return null;
 
-  return await new Promise((resolve) => {
-    let socket: AisStreamSocket | null = null;
-    let snapshot: UnknownRecord = {};
-    let settled = false;
-    let positionTimer: ReturnType<typeof setTimeout> | null = null;
+  const endpoint = `https://ais.openwaters.io/v1/vessels/${mmsi}`;
+  const headers: Record<string, string> = {
+    "User-Agent": "CharterCorePro-ReeferCharter-PoC/1.0 (contacto@chartercorepro.com)",
+    "Accept": "application/json",
+  };
+  const apiKey = String(process.env.OPENWATERS_API_KEY || "").trim();
+  if (apiKey) {
+    headers["Authorization"] = `Bearer ${apiKey}`;
+  }
 
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeoutTimer);
-      if (positionTimer) clearTimeout(positionTimer);
-      try {
-        if (socket?.terminate) socket.terminate();
-        else socket?.close();
-      } catch {}
-      const latitude = numberValue([snapshot], ["latitude"]);
-      const longitude = numberValue([snapshot], ["longitude"]);
-      resolve(Number.isFinite(latitude) && Number.isFinite(longitude) ? snapshot : null);
-    };
-
-    const timeoutTimer = setTimeout(finish, Math.max(1_500, Math.min(8_000, timeoutMs)));
-    try {
-      socket = new WebSocketClient(endpoint);
-      socket.on("open", () => {
-        const payload: Record<string, unknown> = {
-          APIKey: apiKey,
-          BoundingBoxes: isBbox ? target : [[[-90, -180], [90, 180]]],
-          FilterMessageTypes: ["PositionReport", "ShipStaticData"],
-        };
-        if (isMmsi) {
-          payload.FiltersShipMMSI = [target];
-        }
-        socket?.send(JSON.stringify(payload));
-      });
-      socket.on("message", (data) => {
-        try {
-          const incoming = normalizeAisStreamSnapshot(JSON.parse(String(data)));
-          if (isMmsi && digitsOnly(incoming.mmsi) !== target) return;
-          snapshot = {
-            ...snapshot,
-            ...Object.fromEntries(Object.entries(incoming).filter(([, fieldValue]) => fieldValue !== null && fieldValue !== "")),
-            rawData: mergeRecord(snapshot.rawData, incoming.rawData),
-          };
-          if (Number.isFinite(Number(snapshot.latitude)) && Number.isFinite(Number(snapshot.longitude)) && !positionTimer) {
-            positionTimer = setTimeout(finish, 600);
-          }
-        } catch {}
-      });
-      socket.on("error", finish);
-      socket.on("close", finish);
-    } catch {
-      finish();
+  try {
+    const res = await fetch(endpoint, {
+      method: "GET",
+      headers,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      return null;
     }
-  });
+    const json = (await res.json()) as UnknownRecord;
+    const props = asRecord(json.properties || json.data || json);
+    const particulars = asRecord(props.particulars);
+    const scopes = [props, particulars, json];
+    const coords = Array.isArray((json.geometry as { coordinates?: unknown })?.coordinates)
+      ? (json.geometry as { coordinates: number[] }).coordinates
+      : (Array.isArray((props.geometry as { coordinates?: unknown })?.coordinates)
+        ? (props.geometry as { coordinates: number[] }).coordinates
+        : null);
+
+    const longitude = coords ? Number(coords[0]) : numberValue(scopes, ["lon", "longitude", "lng"]);
+    const latitude = coords ? Number(coords[1]) : numberValue(scopes, ["lat", "latitude"]);
+    const draught = numberValue(scopes, ["draught", "draft", "currentDraft", "MaximumStaticDraught"]);
+    const navStatus = firstValue(scopes, ["nav_status", "navigationalStatus", "navStatus"]);
+    const sog = numberValue(scopes, ["sog", "speed", "speedKnots"]);
+    const cog = numberValue(scopes, ["cog", "course"]);
+    const heading = numberValue(scopes, ["heading", "true_heading"]);
+    const seen = textValue(scopes, ["seen", "timestamp", "time_utc", "receivedAt"]);
+    const dest = textValue(scopes, ["destination", "dest"]);
+    const eta = textValue(scopes, ["eta"]);
+    const imo = digitsOnly(firstValue(scopes, ["imo", "imo_number", "imoNumber"])) || null;
+    const name = textValue(scopes, ["name", "shipname", "vessel_name", "vesselName"]);
+    const vesselType = textValue(scopes, ["ship_type", "vessel_type", "vesselType", "type", "kind"]);
+    const loa = numberValue(scopes, ["length", "loa", "loaMeters", "loa_meters"]);
+    const beam = numberValue(scopes, ["width", "beam", "beamMeters", "beam_meters"]);
+
+    return {
+      name,
+      vesselName: name,
+      imo,
+      mmsi,
+      latitude,
+      longitude,
+      destination: dest,
+      eta,
+      vesselType,
+      speed: sog,
+      sog,
+      cog,
+      heading,
+      timestamp: seen,
+      seen,
+      loa,
+      beam,
+      draught,
+      draft: draught,
+      MaximumStaticDraught: draught,
+      navigationalStatus: navStatus !== null ? String(navStatus) : null,
+      navStatus: navStatus !== null ? String(navStatus) : null,
+      rawData: json,
+    };
+  } catch (err) {
+    console.warn(`[vessel-live-profile] Open Waters request failed for MMSI ${mmsi}:`, err instanceof Error ? err.message : String(err));
+    return null;
+  }
+}
+
+async function fetchAisStreamSnapshot(target: string | number[][][], timeoutMs = 6_000): Promise<UnknownRecord | null> {
+  const mmsi = typeof target === "string" ? digitsOnly(target) : "";
+  if (mmsi.length === 9) {
+    return await fetchOpenWatersVesselSnapshot(mmsi, timeoutMs);
+  }
+  return null;
 }
 
 export default async (request: Request, context: Context) => {
@@ -247,7 +270,7 @@ export default async (request: Request, context: Context) => {
   }
 
   const url = new URL(request.url);
-  const query = normalizeQuery(url.searchParams.get("q") || url.searchParams.get("imo") || url.searchParams.get("name"));
+  const query = normalizeQuery(url.searchParams.get("q") || url.searchParams.get("mmsi") || url.searchParams.get("imo") || url.searchParams.get("name"));
   if (query.length < 2 || query.length > 80) {
     return Response.json({ success: false, error: "Introduce un IMO, MMSI o nombre de buque válido." }, { status: 400 });
   }
@@ -382,11 +405,11 @@ export default async (request: Request, context: Context) => {
     if (liveMmsi.length === 9) {
       liveFetchAttempted = true;
       try {
-        liveAisStream = await fetchAisStreamSnapshot(liveMmsi);
+        liveAisStream = await fetchOpenWatersVesselSnapshot(liveMmsi);
       } catch (error) {
-        console.warn("[vessel-live-profile] AISStream lookup unavailable; using local fallback.", {
+        console.warn("[vessel-live-profile] Open Waters lookup unavailable; using local fallback.", {
           requestId: context.requestId,
-          code: error instanceof Error && "code" in error ? String(error.code) : "AISSTREAM_UNAVAILABLE",
+          code: error instanceof Error && "code" in error ? String(error.code) : "OPENWATERS_UNAVAILABLE",
         });
       }
     }
@@ -439,6 +462,13 @@ export default async (request: Request, context: Context) => {
       eta: isoValue(master?.eta || null) || textValue(scopes, ["ETA", "eta"]),
       lat: hasPosition ? Number(latitude) : null,
       lon: hasPosition ? Number(longitude) : null,
+      latitude: hasPosition ? Number(latitude) : null,
+      longitude: hasPosition ? Number(longitude) : null,
+      draught: numberValue([liveAisStream || {}], ["draught", "draft", "currentDraft", "MaximumStaticDraught"]) ?? numberValue(scopes, ["draught", "draft", "MaximumStaticDraught"]),
+      draft: numberValue([liveAisStream || {}], ["draught", "draft", "currentDraft", "MaximumStaticDraught"]) ?? numberValue(scopes, ["draught", "draft", "MaximumStaticDraught"]),
+      nav_status: firstValue([liveAisStream || {}], ["nav_status", "navStatus", "navigationalStatus"]) ?? firstValue(scopes, ["nav_status", "navStatus", "navigationalStatus"]),
+      navStatus: firstValue([liveAisStream || {}], ["nav_status", "navStatus", "navigationalStatus"]) ?? firstValue(scopes, ["nav_status", "navStatus", "navigationalStatus"]),
+      seen: textValue([liveAisStream || {}], ["seen", "timestamp", "observedAt", "observed_at", "time"]) || positionUpdatedAt,
       speed: numberValue([liveAisStream || {}], ["speed", "speed_over_ground", "SpeedOverGround", "SOG", "sog"]) ?? bufferedTelemetry?.speed_over_ground ?? numberValue(scopes, ["SpeedOverGround", "speedOverGround", "speed_over_ground", "SOG", "sog"]),
       cog: numberValue([liveAisStream || {}], ["course", "course_over_ground", "CourseOverGround", "COG", "cog"]) ?? bufferedTelemetry?.course_over_ground ?? numberValue(scopes, ["CourseOverGround", "courseOverGround", "course_over_ground", "COG", "cog"]),
       heading: numberValue([liveAisStream || {}], ["heading", "TrueHeading", "trueHeading", "Heading"]) ?? bufferedTelemetry?.heading ?? numberValue(scopes, ["TrueHeading", "trueHeading", "heading", "Heading"]),

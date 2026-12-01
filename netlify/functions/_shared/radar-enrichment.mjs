@@ -19,9 +19,15 @@ function textValue(...values) {
 }
 
 function connectionString() {
-  return Netlify.env.get("DATABASE_URL")
-    ?? Netlify.env.get("NETLIFY_DATABASE_URL")
-    ?? Netlify.env.get("NETLIFY_DB_URL");
+  if (typeof Netlify !== "undefined" && typeof Netlify.env?.get === "function") {
+    return Netlify.env.get("DATABASE_URL")
+      ?? Netlify.env.get("NETLIFY_DATABASE_URL")
+      ?? Netlify.env.get("NETLIFY_DB_URL")
+      ?? Netlify.env.get("NEON_DATABASE_URL");
+  }
+  return typeof process !== "undefined"
+    ? (process.env.DATABASE_URL || process.env.NETLIFY_DATABASE_URL || process.env.NETLIFY_DB_URL || process.env.NEON_DATABASE_URL)
+    : undefined;
 }
 
 export function radarIdentity(vessel) {
@@ -73,13 +79,18 @@ export function mergeRadarTechnicalData(vessels, masterRows = []) {
       callSign: textValue(master?.call_sign, vessel?.callSign),
       yearBuilt: finiteNumber(master?.year_built),
       grossTonnage: finiteNumber(master?.gross_tonnage),
-      loaMeters: finiteNumber(master?.loa_meters),
-      beamMeters: finiteNumber(master?.beam_meters),
+      loaMeters: finiteNumber(master?.loa_meters) ?? finiteNumber(vessel?.loaMeters) ?? finiteNumber(vessel?.loa_meters),
+      beamMeters: finiteNumber(master?.beam_meters) ?? finiteNumber(vessel?.beamMeters) ?? finiteNumber(vessel?.beam_meters),
+      has_gears: master?.has_gears !== undefined ? Boolean(master.has_gears) : (vessel?.has_gears !== undefined ? Boolean(vessel.has_gears) : false),
+      hasGears: master?.has_gears !== undefined ? Boolean(master.has_gears) : (vessel?.has_gears !== undefined ? Boolean(vessel.has_gears) : false),
+      distance_nm: finiteNumber(vessel?.distance_nm) ?? finiteNumber(vessel?.distancePolNm),
+      distancePolNm: finiteNumber(vessel?.distancePolNm) ?? finiteNumber(vessel?.distance_nm),
+      last_seen_at: textValue(vessel?.last_seen_at, vessel?.lastSeen, vessel?.timestamp, new Date().toISOString()),
       technicalMatch: Boolean(master),
       technicalSource: master ? "NEON_VESSELS_MASTER" : null,
-      source: "DATALASTIC",
-      source_origin: "DATALASTIC",
-      source_origins: ["DATALASTIC"],
+      source: textValue(vessel?.source, master ? "NEON_VESSELS_MASTER" : "DATALASTIC"),
+      source_origin: textValue(vessel?.source_origin, vessel?.source, "DATALASTIC"),
+      source_origins: Array.isArray(vessel?.source_origins) ? vessel.source_origins : ["DATALASTIC"],
       data_source: "radar_live",
     };
   });
@@ -107,7 +118,7 @@ export async function enrichDatalasticRadarVessels(vessels) {
   const database = getDatabase({ connectionString: databaseUrl });
   const result = await database.pool.query(
     `SELECT imo_number, mmsi, vessel_name, dwt, vessel_type, draft_meters, flag,
-            call_sign, year_built, gross_tonnage, loa_meters, beam_meters
+            call_sign, year_built, gross_tonnage, loa_meters, beam_meters, has_gears
       FROM vessels_master
       WHERE imo_number = ANY($1::integer[])
          OR (mmsi IS NOT NULL AND mmsi = ANY($2::text[]))`,

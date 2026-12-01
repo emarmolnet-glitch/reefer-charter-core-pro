@@ -1096,13 +1096,16 @@ export async function handleGetVessels(req: Request) {
     const fallbackResult = await fetchAisStreamAndNeonFallback({ lat, lon, radius });
     const liveVessels = Array.isArray(fallbackResult.data) ? fallbackResult.data : [];
     void persistMerchantFleetInNeon(liveVessels).catch(() => {});
+    const isDataBridgeSweep = String(process.env.AIS_PROVIDER || "").toLowerCase() !== "datalastic";
     return vesselsResponse({
       success: true,
       vessels: liveVessels,
-      source: "aisstream-live-sweep",
+      source: isDataBridgeSweep ? "databridge-live-sweep" : "aisstream-live-sweep",
       liveConnection: true,
       updatedAt: Date.now(),
-      message: `Barrido AISStream completado con éxito (${liveVessels.length} buques detectados).`,
+      message: isDataBridgeSweep
+        ? `Barrido DataBridge completado con éxito (${liveVessels.length} buques detectados).`
+        : `Barrido AISStream completado con éxito (${liveVessels.length} buques detectados).`,
     }, { status: 200 });
   }
 

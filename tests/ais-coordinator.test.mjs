@@ -7,6 +7,7 @@ import {
 } from "../netlify/functions/_shared/aisCoordinator.js";
 
 const environment = new Map([
+  ["AIS_PROVIDER", "datalastic"],
   ["DATALASTIC_API_KEY", "test-key"],
   ["DATALASTIC_MONTHLY_CREDIT_LIMIT", "25"],
 ]);

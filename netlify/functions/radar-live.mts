@@ -27,7 +27,7 @@ export default async (req: Request, context: BackgroundContext) => {
       result = await fetchAisStreamAndNeonFallback({ lat, lon, radius });
     }
   } catch (error: any) {
-    console.warn("[radar-live] Error en getRadarTraffic, ejecutando fallback AISStream + Neon:", error?.message || error);
+    console.warn("[radar-live] Error en getRadarTraffic, ejecutando fallback DataBridge / Neon:", error?.message || error);
     try {
       result = await fetchAisStreamAndNeonFallback({ lat, lon, radius });
     } catch (fbErr: any) {
@@ -40,7 +40,9 @@ export default async (req: Request, context: BackgroundContext) => {
   if (vessels.length > 0) {
     context.waitUntil?.((async () => {
       try {
-        const dbUrl = Netlify.env.get("DATABASE_URL") ?? Netlify.env.get("NETLIFY_DATABASE_URL") ?? Netlify.env.get("NETLIFY_DB_URL");
+        const dbUrl = (typeof Netlify !== "undefined" && typeof Netlify.env?.get === "function")
+          ? (Netlify.env.get("DATABASE_URL") ?? Netlify.env.get("NETLIFY_DATABASE_URL") ?? Netlify.env.get("NETLIFY_DB_URL") ?? Netlify.env.get("NEON_DATABASE_URL"))
+          : (process.env.DATABASE_URL || process.env.NETLIFY_DATABASE_URL || process.env.NETLIFY_DB_URL || process.env.NEON_DATABASE_URL);
         if (!dbUrl) return;
         const database = getDatabase({ connectionString: dbUrl });
         await persistMerchantFleetInNeon(vessels, database.pool);
