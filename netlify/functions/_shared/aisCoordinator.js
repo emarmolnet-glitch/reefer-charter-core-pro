@@ -39,7 +39,17 @@ export class AisCoordinatorError extends Error {
 }
 
 function env(name) {
-  return Netlify.env.get(name);
+  try {
+    if (typeof Netlify !== "undefined" && Netlify && typeof Netlify.env?.get === "function") {
+      const val = Netlify.env.get(name);
+      if (val !== undefined) return val;
+    }
+  } catch (_) {}
+  try {
+    return typeof process !== "undefined" ? process.env?.[name] : undefined;
+  } catch (_) {
+    return undefined;
+  }
 }
 
 function positiveInteger(value, fallback) {
@@ -63,11 +73,15 @@ function getPeriodKey(date) {
 }
 
 function getConnectionString() {
-  return env("DATABASE_URL") ?? env("NETLIFY_DATABASE_URL") ?? env("NETLIFY_DB_URL");
+  return env("DATABASE_URL") ?? env("NETLIFY_DATABASE_URL") ?? env("NETLIFY_DB_URL") ?? env("NEON_DATABASE_URL");
 }
 
 function cacheStore() {
-  return getStore({ name: "datalastic-ais-cache", consistency: "strong" });
+  try {
+    return getStore({ name: "datalastic-ais-cache", consistency: "strong" });
+  } catch {
+    return null;
+  }
 }
 
 function budgetDatabase() {
@@ -131,6 +145,12 @@ function finiteNumber(...values) {
     if (Number.isFinite(parsed)) return parsed;
   }
   return null;
+}
+
+function toOptionalNumber(val) {
+  if (val === null || val === undefined || val === "") return null;
+  const num = Number(val);
+  return Number.isFinite(num) ? num : null;
 }
 
 function textValue(...values) {
@@ -254,6 +274,7 @@ function softStaleUntil(envelope) {
 }
 
 async function readPersistentEnvelope(store, key) {
+  if (!store) return null;
   try {
     const envelope = await store.get(key, { type: "json" });
     return cacheEnvelopeIsValid(envelope) ? envelope : null;
@@ -264,6 +285,7 @@ async function readPersistentEnvelope(store, key) {
 }
 
 async function writePersistentEnvelope(store, key, envelope) {
+  if (!store) return;
   try {
     await store.setJSON(key, envelope);
   } catch (error) {
@@ -427,6 +449,108 @@ function createBudgetGate() {
   };
 }
 
+async function fetchLivePositionFromOpenWatersOrNeon(imo, fetchImpl = fetch) {
+  let mmsi = null;
+  let masterRow = null;
+  const dbUrl = getConnectionString();
+  if (dbUrl) {
+    try {
+      const database = getDatabase({ connectionString: dbUrl });
+      const res = await database.pool.query(
+        `SELECT imo_number, mmsi, vessel_name, dwt, draft_meters, latitude, longitude, fecha_ultima_actualizacion FROM vessels_master WHERE imo_number = $1 LIMIT 1`,
+        [Number(imo)],
+      );
+      if (res.rows?.[0]) {
+        masterRow = res.rows[0];
+        mmsi = masterRow.mmsi ? String(masterRow.mmsi).trim() : null;
+      }
+    } catch {}
+  }
+
+  if (mmsi && mmsi.length === 9) {
+    try {
+      const headers = {
+        "User-Agent": "CharterCorePro-ReeferCharter-PoC/1.0 (contacto@chartercorepro.com)",
+        "Accept": "application/json",
+      };
+      const apiKey = env("OPENWATERS_API_KEY");
+      if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
+
+      const res = await fetchImpl(`https://ais.openwaters.io/v1/vessels/${mmsi}`, {
+        method: "GET",
+        headers,
+        signal: AbortSignal.timeout(6_000),
+      });
+
+      if (res.ok) {
+        const json = await res.json();
+        const props = json.properties || json.data || json || {};
+        const coords = Array.isArray(json.geometry?.coordinates) ? json.geometry.coordinates : null;
+        const longitude = coords ? Number(coords[0]) : Number(props.lon ?? props.longitude);
+        const latitude = coords ? Number(coords[1]) : Number(props.lat ?? props.latitude);
+
+        if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+          return {
+            data: {
+              imo: String(props.imo || imo),
+              mmsi,
+              name: props.name || masterRow?.vessel_name || "Unknown",
+              latitude,
+              longitude,
+              speedKnots: toOptionalNumber(props.sog ?? props.speed),
+              courseDegrees: toOptionalNumber(props.cog ?? props.course),
+              headingDegrees: toOptionalNumber(props.heading),
+              navigationStatus: props.nav_status !== undefined ? String(props.nav_status) : null,
+              draught: Number(props.draught ?? props.draft) || Number(masterRow?.draft_meters) || null,
+              maxDraught: Number(masterRow?.draft_meters) || null,
+              destination: props.destination ? String(props.destination).trim() : null,
+              destinationEta: props.eta ? String(props.eta).trim() : null,
+              positionTimestamp: props.seen || props.timestamp || new Date().toISOString(),
+            },
+            meta: {
+              source: "openwaters-rest",
+              cacheStatus: "LIVE",
+              circuitBreaker: "OPENWATERS_PRIMARY",
+              fetchedAt: new Date().toISOString(),
+            },
+          };
+        }
+      }
+    } catch (owErr) {
+      console.warn(`[ais-coordinator] Open Waters live-position lookup failed for IMO ${imo}:`, owErr?.message || owErr);
+    }
+  }
+
+  if (masterRow && Number.isFinite(Number(masterRow.latitude)) && Number.isFinite(Number(masterRow.longitude))) {
+    return {
+      data: {
+        imo: String(imo),
+        mmsi: mmsi || "",
+        name: masterRow.vessel_name || "Unknown",
+        latitude: Number(masterRow.latitude),
+        longitude: Number(masterRow.longitude),
+        speedKnots: null,
+        courseDegrees: null,
+        headingDegrees: null,
+        navigationStatus: "Moored",
+        draught: Number(masterRow.draft_meters) || null,
+        maxDraught: Number(masterRow.draft_meters) || null,
+        destination: null,
+        destinationEta: null,
+        positionTimestamp: masterRow.fecha_ultima_actualizacion ? new Date(masterRow.fecha_ultima_actualizacion).toISOString() : new Date().toISOString(),
+      },
+      meta: {
+        source: "neon-vessels-master",
+        cacheStatus: "FALLBACK_NEON",
+        circuitBreaker: "NEON_DIRECT",
+        fetchedAt: new Date().toISOString(),
+      },
+    };
+  }
+
+  throw new AisCoordinatorError("AIS_POSITION_UNAVAILABLE", "No live position found for this vessel", 404);
+}
+
 export function createAisCoordinator({
   fetchImpl = fetch,
   store = cacheStore(),
@@ -561,6 +685,9 @@ export function createAisCoordinator({
   return {
     async getLivePosition(imoValue) {
       const imo = normalizeImo(imoValue);
+      if (env("AIS_PROVIDER") !== "datalastic") {
+        return await fetchLivePositionFromOpenWatersOrNeon(imo, fetchImpl);
+      }
       return execute({
         cacheKey: `tracking/imo-${imo}.json`,
         ttlMs: configuredTtl("DATALASTIC_TRACKING_CACHE_TTL_MS", TRACKING_TTL_MS),
@@ -577,6 +704,17 @@ export function createAisCoordinator({
       const radius = normalizeRadius(radiusValue);
       const zoneLatitude = Number(latitude.toFixed(RADAR_COORDINATE_PRECISION));
       const zoneLongitude = Number(longitude.toFixed(RADAR_COORDINATE_PRECISION));
+
+      if (env("AIS_PROVIDER") !== "datalastic") {
+        return await fetchRadarFromDataBridgeOrNeon({
+          lat: zoneLatitude,
+          lon: zoneLongitude,
+          radius,
+          enrichRadarVessels,
+          fetchImpl,
+        });
+      }
+
       const radarTtlMs = configuredTtl("DATALASTIC_RADAR_CACHE_TTL_MS", RADAR_TTL_MS);
       try {
         const result = await execute({
@@ -668,7 +806,7 @@ export async function persistMerchantFleetInNeon(vessels, pool) {
   if (list.length === 0) return 0;
   let activePool = pool;
   if (!activePool) {
-    const dbUrl = Netlify.env.get("DATABASE_URL") ?? Netlify.env.get("NETLIFY_DATABASE_URL") ?? Netlify.env.get("NETLIFY_DB_URL");
+    const dbUrl = getConnectionString();
     if (!dbUrl) return 0;
     const database = getDatabase({ connectionString: dbUrl });
     activePool = database.pool;
@@ -755,10 +893,316 @@ export async function persistMerchantFleetInNeon(vessels, pool) {
   return savedCount;
 }
 
+function haversineNm(lat1, lon1, lat2, lon2) {
+  const earthRadiusNm = 3440.065;
+  const dLat = ((Number(lat2) - Number(lat1)) * Math.PI) / 180;
+  const dLon = ((Number(lon2) - Number(lon1)) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((Number(lat1) * Math.PI) / 180) *
+      Math.cos((Number(lat2) * Math.PI) / 180) *
+      Math.sin(dLon / 2) ** 2;
+  return earthRadiusNm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function digitsOnly(value) {
+  return String(value ?? "").replace(/\D/g, "");
+}
+
+export async function fetchRadarFromDataBridgeOrNeon({
+  lat,
+  lon,
+  radius = 30,
+  enrichRadarVessels = enrichDatalasticRadarVessels,
+  fetchImpl = fetch,
+} = {}) {
+  const latitude = Number(lat) || 0;
+  const longitude = Number(lon) || 0;
+  const r = Math.max(5, Math.min(100, Number(radius) || 30));
+
+  const dataBridgeOrigin = String(
+    env("DATA_BRIDGE_API_URL") ||
+    env("DATA_BRIDGE_PROXY_ORIGIN") ||
+    env("VITE_DATA_BRIDGE_API_URL") ||
+    "https://calm-shortbread-55bcfc.netlify.app"
+  ).replace(/\/+$/, "");
+
+  let dataBridgeVessels = null;
+  try {
+    const lookupUrl = new URL(`${dataBridgeOrigin}/api/vessels/lookup`);
+    lookupUrl.searchParams.set("lat", String(latitude));
+    lookupUrl.searchParams.set("lon", String(longitude));
+    lookupUrl.searchParams.set("radius", String(r));
+    lookupUrl.searchParams.set("latitude", String(latitude));
+    lookupUrl.searchParams.set("longitude", String(longitude));
+    lookupUrl.searchParams.set("radiusNm", String(r));
+
+    const headers = {
+      Accept: "application/json",
+      "User-Agent": "CharterCorePro-ReeferCharter-PoC/1.0 (contacto@chartercorepro.com)",
+    };
+    const apiSecret = env("DATA_BRIDGE_API_SECRET") || env("VITE_DATA_BRIDGE_API_SECRET");
+    if (apiSecret) headers["Authorization"] = `Bearer ${apiSecret}`;
+    const apiKey = env("DATA_BRIDGE_API_KEY") || env("VITE_DATA_BRIDGE_API_KEY");
+    if (apiKey) headers["x-api-key"] = apiKey;
+
+    let response = await fetchImpl(lookupUrl.href, {
+      method: "GET",
+      headers,
+      signal: AbortSignal.timeout(10_000),
+    });
+
+    if (response.status === 405) {
+      response = await fetchImpl(`${dataBridgeOrigin}/api/vessels/lookup`, {
+        method: "POST",
+        headers: {
+          ...headers,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          lat: latitude,
+          lon: longitude,
+          radius: r,
+          latitude,
+          longitude,
+          radiusNm: r,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+    }
+
+    if (response.ok) {
+      const payload = await response.json().catch(() => null);
+      const candidates = Array.isArray(payload?.vessels)
+        ? payload.vessels
+        : Array.isArray(payload?.data)
+        ? payload.data
+        : Array.isArray(payload?.rows)
+        ? payload.rows
+        : Array.isArray(payload)
+        ? payload
+        : [];
+      if (candidates.length > 0) {
+        dataBridgeVessels = candidates;
+      }
+    }
+  } catch (err) {
+    console.warn("[ais-coordinator] DataBridge lookup failed or timed out, executing Neon fallback:", err?.message || err);
+  }
+
+  let rawVessels = [];
+  let isDataBridgeLive = false;
+
+  if (Array.isArray(dataBridgeVessels) && dataBridgeVessels.length > 0) {
+    isDataBridgeLive = true;
+    rawVessels = dataBridgeVessels.map((v) => {
+      const imo = digitsOnly(v.imo ?? v.imo_number ?? v.IMO);
+      const mmsi = digitsOnly(v.mmsi ?? v.MMSI);
+      const vLat = Number(v.latitude ?? v.lat);
+      const vLon = Number(v.longitude ?? v.lon ?? v.lng);
+      const distNm = Math.round(haversineNm(latitude, longitude, vLat, vLon) * 10) / 10;
+      return {
+        ...v,
+        imo: imo || String(v.imo || ""),
+        imo_number: imo || String(v.imo_number || v.imo || ""),
+        mmsi: mmsi || String(v.mmsi || ""),
+        name: String(v.name || v.vessel_name || v.vesselName || `MMSI ${mmsi}`).trim(),
+        vesselName: String(v.vesselName || v.vessel_name || v.name || `MMSI ${mmsi}`).trim(),
+        latitude: vLat,
+        longitude: vLon,
+        speed: toOptionalNumber(v.sog ?? v.speed),
+        sog: toOptionalNumber(v.sog ?? v.speed),
+        speedKnots: toOptionalNumber(v.sog ?? v.speed ?? v.speedKnots),
+        cog: toOptionalNumber(v.cog ?? v.course),
+        heading: toOptionalNumber(v.heading),
+        navStatus: v.nav_status !== undefined ? String(v.nav_status) : (v.navStatus !== undefined ? String(v.navStatus) : undefined),
+        destination: v.destination ? String(v.destination).trim() : undefined,
+        vesselType: v.vessel_type || v.vesselType,
+        dwt: Number(v.dwt ?? v.DWT) || undefined,
+        draftMeters: Number(v.draft_meters ?? v.draftMeters ?? v.draft) || undefined,
+        maxDraught: Number(v.draft_meters ?? v.draftMeters ?? v.draft) || undefined,
+        loaMeters: Number(v.loa_meters ?? v.loaMeters ?? v.loa) || undefined,
+        beamMeters: Number(v.beam_meters ?? v.beamMeters ?? v.beam) || undefined,
+        flag: v.flag,
+        yearBuilt: Number(v.year_built ?? v.yearBuilt) || undefined,
+        has_gears: Boolean(v.has_gears ?? v.hasGears),
+        hasGears: Boolean(v.has_gears ?? v.hasGears),
+        distance_nm: distNm,
+        distancePolNm: distNm,
+        last_seen_at: v.last_seen_at || v.lastSeen || v.timestamp || new Date().toISOString(),
+        source: "DATABRIDGE_LOOKUP",
+        sourceOrigin: "DATABRIDGE_LOOKUP",
+      };
+    }).filter((v) => Number.isFinite(v.latitude) && Number.isFinite(v.longitude));
+  }
+
+  // Fallback de solo lectura sobre la base Neon compartida (ais_vessels 24h cruzado con vessels_master)
+  if (rawVessels.length === 0) {
+    const deltaLat = r / 60;
+    const deltaLon = r / (60 * Math.max(0.2, Math.cos((latitude * Math.PI) / 180)));
+    const swLat = Number(Math.max(-90, latitude - deltaLat).toFixed(4));
+    const swLon = Number(Math.max(-180, longitude - deltaLon).toFixed(4));
+    const neLat = Number(Math.min(90, latitude + deltaLat).toFixed(4));
+    const neLon = Number(Math.min(180, longitude + deltaLon).toFixed(4));
+
+    try {
+      const dbUrl = getConnectionString();
+      if (dbUrl) {
+        const database = getDatabase({ connectionString: dbUrl });
+
+        // Consulta ais_vessels últimas 24h cruzado con vessels_master
+        let res = await database.pool.query(`
+          SELECT 
+            COALESCE(NULLIF(TRIM(m.imo_number::text), ''), NULLIF(TRIM(a.imo_number), '')) AS imo_number,
+            COALESCE(NULLIF(TRIM(m.mmsi), ''), NULLIF(TRIM(a.mmsi), '')) AS mmsi,
+            COALESCE(m.vessel_name, a.vessel_name, 'Buque sin nombre') AS vessel_name,
+            m.dwt,
+            COALESCE(m.vessel_type, a.vessel_type, 'General Cargo') AS vessel_type,
+            COALESCE(m.draft_meters, a.draught) AS draft_meters,
+            m.loa_meters,
+            m.beam_meters,
+            m.flag,
+            m.year_built,
+            m.has_gears,
+            a.latitude,
+            a.longitude,
+            a.speed,
+            a.course,
+            a.heading,
+            a.navigational_status,
+            a.destination,
+            a.draught,
+            COALESCE(a.updated_at, a.last_seen_at) AS last_seen_at,
+            a.raw_data
+          FROM ais_vessels a
+          LEFT JOIN vessels_master m ON (
+            (NULLIF(TRIM(a.imo_number), '') IS NOT NULL AND a.imo_number ~ '^\\d+$' AND m.imo_number = a.imo_number::integer)
+            OR (NULLIF(TRIM(a.mmsi), '') IS NOT NULL AND m.mmsi = a.mmsi)
+          )
+          WHERE a.latitude BETWEEN $1 AND $2
+            AND a.longitude BETWEEN $3 AND $4
+            AND COALESCE(a.updated_at, a.last_seen_at) >= NOW() - INTERVAL '24 hours'
+          ORDER BY COALESCE(a.updated_at, a.last_seen_at) DESC
+          LIMIT 100
+        `, [swLat, neLat, swLon, neLon]);
+
+        // Si ais_vessels no tiene posiciones recientes en este radio, consulta directamente vessels_master
+        if (!res.rows || res.rows.length === 0) {
+          res = await database.pool.query(`
+            SELECT imo_number, mmsi, vessel_name, dwt, vessel_type, draft_meters, loa_meters, beam_meters, flag, year_built, has_gears, latitude, longitude, fecha_ultima_actualizacion AS last_seen_at
+            FROM vessels_master
+            WHERE latitude IS NOT NULL AND longitude IS NOT NULL
+              AND latitude BETWEEN $1 AND $2
+              AND longitude BETWEEN $3 AND $4
+              AND dwt > 500
+            ORDER BY dwt ASC
+            LIMIT 100
+          `, [swLat, neLat, swLon, neLon]);
+        }
+
+        rawVessels = (res.rows || []).map((r) => {
+          const imoStr = r.imo_number ? String(r.imo_number).trim() : "";
+          const mmsiStr = r.mmsi ? String(r.mmsi).trim() : "";
+          const vLat = Number(r.latitude);
+          const vLon = Number(r.longitude);
+          const distNm = Math.round(haversineNm(latitude, longitude, vLat, vLon) * 10) / 10;
+          return {
+            imo: imoStr,
+            imo_number: imoStr,
+            mmsi: mmsiStr,
+            name: r.vessel_name || `MMSI ${mmsiStr}`,
+            vesselName: r.vessel_name || `MMSI ${mmsiStr}`,
+            dwt: r.dwt !== null && r.dwt !== undefined ? Number(r.dwt) : undefined,
+            DWT: r.dwt !== null && r.dwt !== undefined ? Number(r.dwt) : undefined,
+            vesselType: r.vessel_type || "General Cargo",
+            vessel_type: r.vessel_type || "General Cargo",
+            draftMeters: toOptionalNumber(r.draft_meters ?? r.draught) ?? undefined,
+            draft_meters: toOptionalNumber(r.draft_meters ?? r.draught) ?? undefined,
+            maxDraught: toOptionalNumber(r.draft_meters ?? r.draught) ?? undefined,
+            loaMeters: r.loa_meters !== null ? Number(r.loa_meters) : undefined,
+            loa_meters: r.loa_meters !== null ? Number(r.loa_meters) : undefined,
+            beamMeters: r.beam_meters !== null ? Number(r.beam_meters) : undefined,
+            beam_meters: r.beam_meters !== null ? Number(r.beam_meters) : undefined,
+            flag: r.flag || undefined,
+            yearBuilt: r.year_built !== null ? Number(r.year_built) : undefined,
+            year_built: r.year_built !== null ? Number(r.year_built) : undefined,
+            has_gears: Boolean(r.has_gears),
+            hasGears: Boolean(r.has_gears),
+            latitude: vLat,
+            longitude: vLon,
+            speed: toOptionalNumber(r.speed),
+            sog: toOptionalNumber(r.speed),
+            speedKnots: toOptionalNumber(r.speed),
+            cog: toOptionalNumber(r.course),
+            heading: toOptionalNumber(r.heading),
+            navStatus: r.navigational_status !== null && r.navigational_status !== undefined ? String(r.navigational_status) : undefined,
+            destination: r.destination ? String(r.destination).trim() : undefined,
+            distance_nm: distNm,
+            distancePolNm: distNm,
+            last_seen_at: r.last_seen_at ? new Date(r.last_seen_at).toISOString() : new Date().toISOString(),
+            source: r.speed !== undefined ? "NEON_AIS_VESSELS" : "NEON_VESSELS_MASTER",
+            sourceOrigin: r.speed !== undefined ? "NEON_AIS_VESSELS" : "NEON_VESSELS_MASTER",
+            source_origins: [r.speed !== undefined ? "NEON_AIS_VESSELS" : "NEON_VESSELS_MASTER", "DATABRIDGE"],
+          };
+        }).filter((v) => Number.isFinite(v.latitude) && Number.isFinite(v.longitude));
+      }
+    } catch (neonErr) {
+      console.warn("[ais-coordinator] Neon direct fallback error:", neonErr?.message || neonErr);
+    }
+  }
+
+  let enriched = null;
+  try {
+    enriched = await enrichRadarVessels(rawVessels);
+  } catch (enrichErr) {
+    console.warn("[ais-coordinator] Local vessels_master enrichment warning:", enrichErr?.message || enrichErr);
+  }
+
+  const finalVessels = (enriched?.vessels ?? rawVessels).map((v) => {
+    const vLat = Number(v.latitude ?? v.lat);
+    const vLon = Number(v.longitude ?? v.lon ?? v.lng);
+    const distNm = Number.isFinite(v.distance_nm)
+      ? v.distance_nm
+      : Math.round(haversineNm(latitude, longitude, vLat, vLon) * 10) / 10;
+    return {
+      ...v,
+      distance_nm: distNm,
+      distancePolNm: distNm,
+      last_seen_at: v.last_seen_at || v.lastSeen || v.timestamp || new Date().toISOString(),
+      source: v.source || (isDataBridgeLive ? "DATABRIDGE" : "NEON_VESSELS_MASTER"),
+      source_origin: v.source_origin || v.source || "DATABRIDGE",
+      source_origins: Array.isArray(v.source_origins) ? v.source_origins : [v.source || "DATABRIDGE"],
+      data_source: "radar_live",
+    };
+  });
+
+  return {
+    data: finalVessels,
+    sourceCounts: {
+      liveRadar: finalVessels.length,
+      technicalMatches: enriched?.counts?.technicalMatches ?? finalVessels.length,
+    },
+    meta: {
+      source: isDataBridgeLive ? "databridge-lookup" : "databridge-neon-fallback",
+      cacheStatus: isDataBridgeLive ? "DATABRIDGE_LIVE" : "FALLBACK_NEON",
+      circuitBreaker: "DATABRIDGE_PRIMARY",
+      fetchedAt: new Date().toISOString(),
+    },
+  };
+}
+
 export async function fetchAisStreamAndNeonFallback({ lat, lon, radius = 30, timeoutMs = 3500 } = {}) {
   const latitude = Number(lat) || 0;
   const longitude = Number(lon) || 0;
   const r = Math.max(5, Math.min(100, Number(radius) || 30));
+
+  if (env("AIS_PROVIDER") !== "datalastic") {
+    return await fetchRadarFromDataBridgeOrNeon({
+      lat: latitude,
+      lon: longitude,
+      radius: r,
+    });
+  }
 
   const deltaLat = r / 60;
   const deltaLon = r / (60 * Math.max(0.2, Math.cos((latitude * Math.PI) / 180)));
@@ -896,7 +1340,7 @@ export async function fetchAisStreamAndNeonFallback({ lat, lon, radius = 30, tim
   // Si no se capturaron buques por WebSocket, consultar directamente vessels_master en Neon
   if (finalVessels.length === 0) {
     try {
-      const dbUrl = Netlify.env.get("DATABASE_URL") ?? Netlify.env.get("NETLIFY_DATABASE_URL") ?? Netlify.env.get("NETLIFY_DB_URL");
+      const dbUrl = getConnectionString();
       if (dbUrl) {
         const database = getDatabase({ connectionString: dbUrl });
         const res = await database.pool.query(`

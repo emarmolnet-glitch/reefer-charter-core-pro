@@ -1055,19 +1055,77 @@
         ]];
     }
 
+    function clampBboxArea(minLat, minLon, maxLat, maxLon, maxArea = 90) {
+        let sLat = Math.min(minLat, maxLat);
+        let nLat = Math.max(minLat, maxLat);
+        let wLon = Math.min(minLon, maxLon);
+        let eLon = Math.max(minLon, maxLon);
+
+        let dLat = nLat - sLat;
+        let dLon = eLon - wLon;
+        if (dLat <= 0 || dLon <= 0) return null;
+
+        const area = dLat * dLon;
+        if (area > maxArea) {
+            const scale = Math.sqrt(maxArea / area);
+            const centerLat = (sLat + nLat) / 2;
+            const centerLon = (wLon + eLon) / 2;
+            dLat *= scale;
+            dLon *= scale;
+            sLat = Math.max(-90, centerLat - dLat / 2);
+            nLat = Math.min(90, centerLat + dLat / 2);
+            wLon = Math.max(-180, centerLon - dLon / 2);
+            eLon = Math.min(180, centerLon + dLon / 2);
+        }
+        return [[
+            Number(sLat.toFixed(4)),
+            Number(wLon.toFixed(4)),
+            Number(nLat.toFixed(4)),
+            Number(eLon.toFixed(4)),
+        ]];
+    }
+
+    function getOpenWatersSubscriptionPayload(options) {
+        const opts = options || aisStreamState.options || {};
+        const mmsi = String(opts.mmsi || '').replace(/\D/g, '');
+        if (mmsi.length === 9) {
+            return { type: "subscribe", mmsi: [Number(mmsi)], snapshot: true };
+        }
+
+        let rawBbox = null;
+        if (Array.isArray(opts.bbox) && opts.bbox.length > 0) {
+            const b = opts.bbox[0];
+            if (Array.isArray(b) && b.length === 4) {
+                rawBbox = b;
+            }
+        } else if (Array.isArray(opts.boundingBoxes) && opts.boundingBoxes.length > 0) {
+            const b = opts.boundingBoxes[0];
+            if (Array.isArray(b) && b.length === 2 && Array.isArray(b[0]) && Array.isArray(b[1])) {
+                rawBbox = [b[0][0], b[0][1], b[1][0], b[1][1]];
+            }
+        } else if (aisStreamState.currentBounds) {
+            const b = aisStreamState.currentBounds;
+            rawBbox = [b.swLat, b.swLon, b.neLat, b.neLon];
+        }
+
+        if (rawBbox) {
+            const minLat = Number(rawBbox[0]);
+            const minLon = Number(rawBbox[1]);
+            const maxLat = Number(rawBbox[2]);
+            const maxLon = Number(rawBbox[3]);
+            if (Number.isFinite(minLat) && Number.isFinite(minLon) && Number.isFinite(maxLat) && Number.isFinite(maxLon)) {
+                const clamped = clampBboxArea(minLat, minLon, maxLat, maxLon, 90);
+                if (clamped) {
+                    return { type: "subscribe", bbox: clamped, snapshot: true };
+                }
+            }
+        }
+
+        return null;
+    }
+
     function getAisStreamSubscriptionPayload() {
-        const key = getAisStreamApiKey();
-        if (!key) return null;
-        const payload = {
-            APIKey: key,
-            BoundingBoxes: Array.isArray(aisStreamState.options.boundingBoxes)
-                ? aisStreamState.options.boundingBoxes
-                : obtenerBoundingBoxesActuales(),
-            FilterMessageTypes: ["PositionReport", "ShipStaticData"]
-        };
-        const mmsi = String(aisStreamState.options.mmsi || '').replace(/\D/g, '');
-        if (mmsi.length === 9) payload.FiltersShipMMSI = [mmsi];
-        return payload;
+        return getOpenWatersSubscriptionPayload();
     }
 
     function getAisStreamApiKey() {
@@ -1210,8 +1268,18 @@
             mapInstance = options.map;
         }
 
-        aisStreamState.endpoint = endpoint || aisStreamState.endpoint || 'wss://stream.aisstream.io/v0/stream';
-        aisStreamState.apiKey = apiKey || getAisStreamApiKey();
+        if (typeof endpoint === 'string' && endpoint.includes('aisstream.io')) {
+            endpoint = 'wss://ais.openwaters.io/v1/stream';
+        }
+        if (options && typeof options.endpoint === 'string' && options.endpoint.includes('aisstream.io')) {
+            options.endpoint = 'wss://ais.openwaters.io/v1/stream';
+        }
+
+        aisStreamState.endpoint = endpoint || aisStreamState.endpoint || 'wss://ais.openwaters.io/v1/stream';
+        if (typeof aisStreamState.endpoint === 'string' && aisStreamState.endpoint.includes('aisstream.io')) {
+            aisStreamState.endpoint = 'wss://ais.openwaters.io/v1/stream';
+        }
+        aisStreamState.apiKey = apiKey || '';
         aisStreamState.options = options || {};
         aisStreamState.shouldReconnect = true;
 
@@ -1220,17 +1288,18 @@
             setAisStreamBoundsFromLeafletBounds(mapInstance);
         }
 
-        const payload = getAisStreamSubscriptionPayload();
-        if (!payload || !payload.APIKey) {
+        const payload = getOpenWatersSubscriptionPayload(aisStreamState.options);
+        if (!payload) {
             aisStreamState.shouldReconnect = false;
-            console.warn('[SeaCharter AIS] Missing browser AISStream API Key; Tracking live socket was not started.');
-            return { started: false, reason: 'missing-client-api-key' };
+            console.warn('[SeaCharter AIS] Tracking requires valid bbox or one MMSI before opening Open Waters stream.');
+            return { started: false, reason: 'tracking-bounds-or-mmsi-required' };
         }
-        const hasValidBboxes = Array.isArray(payload.BoundingBoxes) && payload.BoundingBoxes.length > 0;
-        const hasValidMmsi = Array.isArray(payload.FiltersShipMMSI) && payload.FiltersShipMMSI.length === 1;
-        if (!hasValidBboxes && !hasValidMmsi) {
+
+        const hasValidBbox = Array.isArray(payload.bbox) && payload.bbox.length > 0;
+        const hasValidMmsi = Array.isArray(payload.mmsi) && payload.mmsi.length > 0;
+        if (!hasValidBbox && !hasValidMmsi) {
             aisStreamState.shouldReconnect = false;
-            console.warn('[SeaCharter AIS] Tracking requires valid BoundingBoxes or one MMSI before opening AISStream.');
+            console.warn('[SeaCharter AIS] Tracking requires valid bbox or one MMSI before opening Open Waters stream.');
             return { started: false, reason: 'tracking-bounds-or-mmsi-required' };
         }
 
@@ -1245,8 +1314,56 @@
             ws.onmessage = (event) => {
                 try {
                     const data = JSON.parse(event.data);
-                    if (!data) return;
-                    const ship = normalizeShipFields(data);
+                    if (!data || data.type !== 'event') return;
+
+                    const msg = data.message || {};
+                    const msgPos = msg.PositionReport || msg.positionReport || {};
+                    const msgStatic = msg.ShipStaticData || msg.shipStaticData || {};
+                    const vesselData = (data.data && typeof data.data === 'object') ? data.data : data;
+                    const props = (vesselData.properties && typeof vesselData.properties === 'object')
+                        ? vesselData.properties
+                        : (data.properties && typeof data.properties === 'object' ? data.properties : vesselData);
+
+                    const coords = Array.isArray(vesselData.geometry?.coordinates)
+                        ? vesselData.geometry.coordinates
+                        : (Array.isArray(vesselData.coordinates) ? vesselData.coordinates : null);
+
+                    const rawLat = coords ? coords[1] : (data.lat ?? data.latitude ?? props.latitude ?? props.lat ?? msgPos.Latitude ?? msg.Latitude);
+                    const rawLon = coords ? coords[0] : (data.lon ?? data.longitude ?? props.longitude ?? props.lon ?? props.lng ?? msgPos.Longitude ?? msg.Longitude);
+
+                    const rawMmsi = props.mmsi || data.mmsi || vesselData.id || vesselData.mmsi || msg.MMSI || msgPos.MMSI || msgStatic.MMSI;
+                    const rawImo = props.imo || props.imo_number || data.imo || msg.IMO || msgStatic.ImoNumber || msgStatic.imo;
+
+                    const rawSpeed = props.sog ?? props.speed ?? data.sog ?? data.speed ?? msg.Sog ?? msgPos.Sog;
+                    const rawCog = props.cog ?? props.course ?? data.cog ?? data.course ?? msg.Cog ?? msgPos.Cog;
+                    const rawHeading = props.heading ?? props.true_heading ?? data.heading ?? msg.TrueHeading ?? msgPos.TrueHeading;
+                    const rawNavStatus = props.nav_status ?? props.navStatus ?? props.navigationalStatus ?? data.nav_status ?? msg.NavigationalStatus ?? msgPos.NavigationalStatus;
+                    const rawDest = props.destination ?? data.destination ?? msg.Destination ?? msgStatic.Destination;
+                    const rawDraught = props.draught ?? props.draft ?? data.draught ?? msg.MaximumStaticDraught ?? msgStatic.MaximumStaticDraught;
+                    const rawName = props.name || props.shipname || props.vessel_name || props.vesselName || data.name || msg.ShipName || msgStatic.Name;
+
+                    const shipRaw = {
+                        ...props,
+                        mmsi: rawMmsi ? String(rawMmsi) : undefined,
+                        MMSI: rawMmsi ? String(rawMmsi) : undefined,
+                        latitude: rawLat !== undefined && rawLat !== null ? Number(rawLat) : undefined,
+                        longitude: rawLon !== undefined && rawLon !== null ? Number(rawLon) : undefined,
+                        speed: rawSpeed !== undefined && rawSpeed !== null ? Number(rawSpeed) : undefined,
+                        sog: rawSpeed !== undefined && rawSpeed !== null ? Number(rawSpeed) : undefined,
+                        cog: rawCog !== undefined && rawCog !== null ? Number(rawCog) : undefined,
+                        heading: rawHeading !== undefined && rawHeading !== null ? Number(rawHeading) : undefined,
+                        navStatus: rawNavStatus !== undefined && rawNavStatus !== null ? String(rawNavStatus) : undefined,
+                        nav_status: rawNavStatus !== undefined && rawNavStatus !== null ? String(rawNavStatus) : undefined,
+                        destination: rawDest ? String(rawDest).trim() : undefined,
+                        draught: rawDraught !== undefined && rawDraught !== null ? Number(rawDraught) : undefined,
+                        draft: rawDraught !== undefined && rawDraught !== null ? Number(rawDraught) : undefined,
+                        name: rawName,
+                        vesselName: rawName,
+                        imo: rawImo ? String(rawImo) : undefined,
+                        IMO: rawImo ? String(rawImo) : undefined,
+                        timestamp: props.seen || props.timestamp || data.timestamp || data.seen || new Date().toISOString(),
+                    };
+                    const ship = normalizeShipFields(shipRaw);
                     if (ship) {
                         window.dispatchEvent(new CustomEvent('tracking:aisstream-update', {
                             detail: { vessel: ship, mmsi: ship.mmsi, source: 'aisstream-client' }
@@ -1274,7 +1391,7 @@
             console.warn('[SeaCharter AIS] Tracking WebSocket creation failed.', err);
             return { started: false, reason: 'websocket-creation-failed' };
         }
-        return { started: true, mmsi: payload.FiltersShipMMSI[0] };
+        return { started: true, mmsi: (Array.isArray(payload.mmsi) && payload.mmsi[0]) ? String(payload.mmsi[0]) : null };
     }
 
     const activeMarkers = new Map();
