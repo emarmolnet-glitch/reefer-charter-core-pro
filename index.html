@@ -49621,8 +49621,22 @@ function scheduleReactiveEngine() {
                     }
                 };
                 const dataResponse = await executeGeminiRequest(payload);
-                const responseText = dataResponse.candidates[0].content.parts[0].text;
-                const data = JSON.parse(responseText);
+                let data = dataResponse;
+                const rawGeminiText = dataResponse?.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (typeof rawGeminiText === 'string') {
+                    const cleanedText = rawGeminiText.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
+                    data = JSON.parse(cleanedText);
+                } else if (typeof dataResponse === 'string') {
+                    const cleanedText = dataResponse.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
+                    data = JSON.parse(cleanedText);
+                }
+                if (!data || typeof data !== 'object') {
+                    data = {};
+                }
+
+                const lowDaysIA = (parseFloat(data?.low_delay?.days) || 0).toFixed(2);
+                const medDaysIA = (parseFloat(data?.medium_delay?.days) || 0).toFixed(2);
+                const highDaysIA = (parseFloat(data?.high_delay?.days) || 0).toFixed(2);
 
                 const reportHTML = `
                     <div class="border-b border-slate-700 pb-3 mb-4">
@@ -49637,7 +49651,7 @@ function scheduleReactiveEngine() {
                         <h5 class="font-bold text-sky-400 uppercase border-b border-slate-700/50 pb-1 flex items-center gap-1.5 text-[11px] tracking-wider">
                             <i class="fa-solid fa-triangle-exclamation"></i> Diagnóstico de Factores de Riesgo / Risk Diagnosis
                         </h5>
-                        <p class="leading-relaxed text-[11px]">${data.potential_delays_info}</p>
+                        <p class="leading-relaxed text-[11px]">${data?.potential_delays_info || ''}</p>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 font-mono text-[10px] text-slate-400">
                             <div class="bg-slate-950/50 p-2.5 rounded border border-slate-800">
                                 <span class="font-bold text-slate-300 block mb-1">🌊 Detalles de Ruta / Voyage Specs</span>
@@ -49669,21 +49683,21 @@ function scheduleReactiveEngine() {
                             <div>
                                 <span class="inline-block bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[9px] font-bold uppercase px-2 py-0.5 rounded-full mb-2">1. Estimación Baja / Low</span>
                                 <h6 class="text-xs font-bold text-slate-200 mb-1.5 flex items-center gap-1">Optimista / Optimistic</h6>
-                                <p class="text-[10.5px] text-slate-400 leading-relaxed mb-3">${data.low_delay.justification}</p>
+                                <p class="text-[10.5px] text-slate-400 leading-relaxed mb-3">${data?.low_delay?.justification || ''}</p>
                             </div>
                             <div class="pt-3 border-t border-slate-800/80 space-y-2">
                                 <div class="flex justify-between items-center text-[10px] font-mono mb-2">
                                     <span class="text-slate-500">Días Calculados:</span>
                                     <div class="text-right">
                                         <div class="text-emerald-400 font-bold">Algoritmo: ${algoLow.toFixed(2)} d</div>
-                                        <div class="text-sky-400 font-bold">IA Gemini: ${data.low_delay.days.toFixed(2)} d</div>
+                                        <div class="text-sky-400 font-bold">IA Gemini: ${lowDaysIA} d</div>
                                     </div>
                                 </div>
                                 <button onclick="selectAndApplyDelayOption(${algoLow.toFixed(2)}, 'Low Delay (Algorítmico)', 'Baja (Algorítmico)')" class="w-full bg-slate-800 hover:bg-emerald-700 text-white font-bold py-1.5 px-2 rounded text-[10.5px] transition flex items-center justify-center gap-1">
                                     <i class="fa-solid fa-calculator text-emerald-400"></i> Usar Algoritmo (${algoLow.toFixed(2)} d)
                                 </button>
-                                <button onclick="selectAndApplyDelayOption(${data.low_delay.days.toFixed(2)}, 'Low Delay (IA)', 'Baja (IA)')" class="w-full bg-slate-850 hover:bg-emerald-700 text-white font-bold py-1.5 px-2 rounded text-[10.5px] transition flex items-center justify-center gap-1">
-                                    <i class="fa-solid fa-microchip text-sky-400"></i> Usar IA (${data.low_delay.days.toFixed(2)} d)
+                                <button onclick="selectAndApplyDelayOption(${lowDaysIA}, 'Low Delay (IA)', 'Baja (IA)')" class="w-full bg-slate-850 hover:bg-emerald-700 text-white font-bold py-1.5 px-2 rounded text-[10.5px] transition flex items-center justify-center gap-1">
+                                    <i class="fa-solid fa-microchip text-sky-400"></i> Usar IA (${lowDaysIA} d)
                                 </button>
                             </div>
                         </div>
@@ -49693,21 +49707,21 @@ function scheduleReactiveEngine() {
                             <div>
                                 <span class="inline-block bg-amber-500/10 text-amber-400 border border-amber-500/20 text-[9px] font-bold uppercase px-2 py-0.5 rounded-full mb-2">2. Estimación Media / Medium</span>
                                 <h6 class="text-xs font-bold text-slate-200 mb-1.5 flex items-center gap-1">Moderada / Moderate</h6>
-                                <p class="text-[10.5px] text-slate-400 leading-relaxed mb-3">${data.medium_delay.justification}</p>
+                                <p class="text-[10.5px] text-slate-400 leading-relaxed mb-3">${data?.medium_delay?.justification || ''}</p>
                             </div>
                             <div class="pt-3 border-t border-slate-800/80 space-y-2">
                                 <div class="flex justify-between items-center text-[10px] font-mono mb-2">
                                     <span class="text-slate-500">Días Calculados:</span>
                                     <div class="text-right">
                                         <div class="text-amber-400 font-bold">Algoritmo: ${algoMed.toFixed(2)} d</div>
-                                        <div class="text-sky-400 font-bold">IA Gemini: ${data.medium_delay.days.toFixed(2)} d</div>
+                                        <div class="text-sky-400 font-bold">IA Gemini: ${medDaysIA} d</div>
                                     </div>
                                 </div>
                                 <button onclick="selectAndApplyDelayOption(${algoMed.toFixed(2)}, 'Medium Delay (Algorítmico)', 'Media (Algorítmico)')" class="w-full bg-slate-800 hover:bg-amber-600 text-white font-bold py-1.5 px-2 rounded text-[10.5px] transition flex items-center justify-center gap-1">
                                     <i class="fa-solid fa-calculator text-amber-400"></i> Usar Algoritmo (${algoMed.toFixed(2)} d)
                                 </button>
-                                <button onclick="selectAndApplyDelayOption(${data.medium_delay.days.toFixed(2)}, 'Medium Delay (IA)', 'Media (IA)')" class="w-full bg-slate-850 hover:bg-amber-600 text-white font-bold py-1.5 px-2 rounded text-[10.5px] transition flex items-center justify-center gap-1">
-                                    <i class="fa-solid fa-microchip text-sky-400"></i> Usar IA (${data.medium_delay.days.toFixed(2)} d)
+                                <button onclick="selectAndApplyDelayOption(${medDaysIA}, 'Medium Delay (IA)', 'Media (IA)')" class="w-full bg-slate-850 hover:bg-amber-600 text-white font-bold py-1.5 px-2 rounded text-[10.5px] transition flex items-center justify-center gap-1">
+                                    <i class="fa-solid fa-microchip text-sky-400"></i> Usar IA (${medDaysIA} d)
                                 </button>
                             </div>
                         </div>
@@ -49717,21 +49731,21 @@ function scheduleReactiveEngine() {
                             <div>
                                 <span class="inline-block bg-red-500/10 text-red-400 border border-red-500/20 text-[9px] font-bold uppercase px-2 py-0.5 rounded-full mb-2">3. Estimación Alta / High</span>
                                 <h6 class="text-xs font-bold text-slate-200 mb-1.5 flex items-center gap-1">Pesimista / Pessimistic</h6>
-                                <p class="text-[10.5px] text-slate-400 leading-relaxed mb-3">${data.high_delay.justification}</p>
+                                <p class="text-[10.5px] text-slate-400 leading-relaxed mb-3">${data?.high_delay?.justification || ''}</p>
                             </div>
                             <div class="pt-3 border-t border-slate-800/80 space-y-2">
                                 <div class="flex justify-between items-center text-[10px] font-mono mb-2">
                                     <span class="text-slate-500">Días Calculados:</span>
                                     <div class="text-right">
                                         <div class="text-red-400 font-bold">Algoritmo: ${algoHigh.toFixed(2)} d</div>
-                                        <div class="text-sky-400 font-bold">IA Gemini: ${data.high_delay.days.toFixed(2)} d</div>
+                                        <div class="text-sky-400 font-bold">IA Gemini: ${highDaysIA} d</div>
                                     </div>
                                 </div>
                                 <button onclick="selectAndApplyDelayOption(${algoHigh.toFixed(2)}, 'High Delay (Algorítmico)', 'Alta (Algorítmico)')" class="w-full bg-slate-800 hover:bg-red-700 text-white font-bold py-1.5 px-2 rounded text-[10.5px] transition flex items-center justify-center gap-1">
                                     <i class="fa-solid fa-calculator text-red-400"></i> Usar Algoritmo (${algoHigh.toFixed(2)} d)
                                 </button>
-                                <button onclick="selectAndApplyDelayOption(${data.high_delay.days.toFixed(2)}, 'High Delay (IA)', 'Alta (IA)')" class="w-full bg-slate-850 hover:bg-red-700 text-white font-bold py-1.5 px-2 rounded text-[10.5px] transition flex items-center justify-center gap-1">
-                                    <i class="fa-solid fa-microchip text-sky-400"></i> Usar IA (${data.high_delay.days.toFixed(2)} d)
+                                <button onclick="selectAndApplyDelayOption(${highDaysIA}, 'High Delay (IA)', 'Alta (IA)')" class="w-full bg-slate-850 hover:bg-red-700 text-white font-bold py-1.5 px-2 rounded text-[10.5px] transition flex items-center justify-center gap-1">
+                                    <i class="fa-solid fa-microchip text-sky-400"></i> Usar IA (${highDaysIA} d)
                                 </button>
                             </div>
                         </div>
