@@ -508,6 +508,7 @@
                             const sessionSyncPayload = {
                                 user_id: '1c8db801b-b053-4847-bbc4-edd7d0abbe0e',
                                 sync_id: normalized,
+                                module_type: 'CORE_PRO_MATCHING',
                                 last_action_module: 'CORE_PRO_MATCHING',
                                 last_sync_data: {
                                     format: 'v2',
@@ -533,11 +534,16 @@
                                     updated_at: new Date().toISOString()
                                 }
                             };
+                            const lang = typeof globalObject.getActiveLanguage === 'function'
+                                ? globalObject.getActiveLanguage()
+                                : (globalObject.localStorage?.getItem('seacharter_lang') || 'en');
                             globalObject.fetch(getApiUrl('/api/session-sync'), {
                                 method: 'POST',
                                 headers: {
                                     'Content-Type': 'application/json',
-                                    'Accept': 'application/json'
+                                    'Accept': 'application/json',
+                                    'X-Maritime-Lang': lang,
+                                    'X-Sync-Id': normalized
                                 },
                                 body: JSON.stringify(sessionSyncPayload)
                             }).catch(function() {});
@@ -9254,10 +9260,21 @@
             background: rgba(248, 250, 252, 0.92);
         }
 
+        #vessel-header-title {
+            display: inline-flex;
+            align-items: center;
+            white-space: normal;
+            word-break: normal;
+            min-width: 260px;
+            flex: 1 1 auto;
+        }
+
         @media (max-width: 1024px) {
-            .collapsible-section .collapsible-section__header {
+            .collapsible-section .collapsible-section__header,
+            .collapsible-section .collapsible-section-header {
                 align-items: flex-start;
                 flex-wrap: wrap;
+                gap: 0.75rem;
             }
 
             .collapsible-section__toggle {
@@ -9270,21 +9287,27 @@
             }
 
             #vessel-header-title {
-                display: block;
+                display: inline-flex;
+                align-items: center;
                 max-width: 100%;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
+                overflow: visible;
+                text-overflow: clip;
+                white-space: normal;
+                word-break: normal;
+                min-width: 260px;
+                flex: 1 1 auto;
             }
 
-            .collapsible-section__actions {
+            .collapsible-section__actions,
+            .collapsible-section-actions {
                 flex: 1 1 100%;
                 flex-wrap: wrap;
                 justify-content: flex-start;
                 max-width: 100%;
             }
 
-            .collapsible-section__actions > * {
+            .collapsible-section__actions > *,
+            .collapsible-section-actions > * {
                 max-width: 100%;
             }
         }
@@ -10591,9 +10614,9 @@
 
                     <!-- 2. Buque, Carga y Tiempos -->
                     <div class="collapsible-section bg-slate-900 border border-slate-700 rounded-xl p-5 shadow-lg" data-collapsible-section data-default-open="false">
-                        <div class="collapsible-section-header flex justify-between items-center mb-4 border-b border-slate-800 pb-2">
-                            <h2 id="vessel-header-title" class="text-sm font-bold text-blue-400 uppercase"><i class="fa-solid fa-anchor mr-2"></i> 2. Especificaciones del Buque y Carga / Ship Requirements</h2>
-                            <div class="collapsible-section-actions flex items-center gap-2">
+                        <div class="collapsible-section-header flex flex-wrap justify-between items-center gap-3 mb-4 border-b border-slate-800 pb-2">
+                            <h2 id="vessel-header-title" class="text-sm font-bold text-blue-400 uppercase shrink-0 flex items-center min-w-[280px]"><i class="fa-solid fa-anchor mr-2"></i> 2. Especificaciones del Buque y Carga / Ship Requirements</h2>
+                            <div class="collapsible-section-actions flex flex-wrap items-center gap-2">
                                 <button id="btn-vessel-specs-real-1" onclick="autoFillVesselSpecs()" class="badge-ai text-[10px] text-sky-400 hover:text-sky-300 transition" title="Buscar especificaciones reales en internet (IA)">
                                     <i class="fa-solid fa-robot mr-0.5"></i> Specs (IA)
                                 </button>
@@ -10613,7 +10636,7 @@
                             NOTICE: THIS VESSEL IS NOT COMPATIBLE DUE TO EXCESS WEIGHT.
                         </div>
                         
-                        <div class="grid grid-cols-1 md:grid-cols-5 gap-4 mb-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-4 items-start">
                             <div class="input-group">
                                 <label class="flex items-center min-h-[28px]">
                                     <span id="label-vessel-name-real">Nombre del Buque</span>
@@ -10646,11 +10669,11 @@
                                     <input type="checkbox" id="vessel-has-scrubber" class="sr-only" aria-hidden="true" tabindex="-1">
                                 </div>
                             </div>
-                            <div class="input-group">
-                                <label class="text-blue-300 flex items-center min-h-[28px]">Estrategia de Navegación</label>
-                                <div class="grid min-h-[42px] grid-cols-2 rounded-lg border border-slate-700 bg-slate-950 p-1">
-                                    <button type="button" id="nav-strategy-eco" onclick="setNavigationStrategy('eco', false)" class="rounded-md bg-blue-600 px-2 py-1 text-[10px] font-black uppercase text-white shadow">Eco-Speed</button>
-                                    <button type="button" id="nav-strategy-full" onclick="setNavigationStrategy('full', false)" class="rounded-md px-2 py-1 text-[10px] font-black uppercase text-slate-400 hover:text-white">Full-Speed</button>
+                            <div class="input-group min-w-[170px]">
+                                <label class="text-blue-300 flex items-center min-h-[28px] whitespace-nowrap">Estrategia de Navegación</label>
+                                <div class="grid min-h-[42px] grid-cols-2 rounded-lg border border-slate-700 bg-slate-950 p-1 gap-1">
+                                    <button type="button" id="nav-strategy-eco" onclick="setNavigationStrategy('eco', false)" class="rounded-md bg-blue-600 px-2 py-1 text-[10px] font-black uppercase text-white shadow whitespace-nowrap">Eco-Speed</button>
+                                    <button type="button" id="nav-strategy-full" onclick="setNavigationStrategy('full', false)" class="rounded-md px-2 py-1 text-[10px] font-black uppercase text-slate-400 hover:text-white whitespace-nowrap">Full-Speed</button>
                                 </div>
                             </div>
                             <div class="input-group">
@@ -10660,6 +10683,10 @@
                                     <span class="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.15)]" aria-hidden="true"></span>
                                     <span>Smart Default: Mercado en Vivo</span>
                                 </div>
+                            </div>
+                            <div class="input-group">
+                                <label id="label-spd-laden" class="flex items-center min-h-[28px]">Velocidad Carga (Knts)</label>
+                                <input type="number" id="spd-laden" class="input-gc" value="10.5" step="any" oninput="markSpeedManualOverride(this)">
                             </div>
                         </div>
 
@@ -10696,13 +10723,6 @@
                             <div class="flex-1 flex items-center bg-white border border-gray-300 rounded px-2 py-1 h-9 shadow-sm">
                                 <span class="text-[10px] font-bold text-slate-500 mr-1 uppercase tracking-wider whitespace-nowrap">AÑO:</span>
                                 <input type="number" id="vessel-identity-year" class="w-full text-right text-xs text-slate-800 bg-transparent focus:outline-none" value="" placeholder="-" aria-label="Año de construcción" min="1800" max="2100" step="1" oninput="handleManualVesselUpdate('year_built', this.value)">
-                            </div>
-                        </div>
-
-                        <div class="grid grid-cols-1 md:grid-cols-5 gap-4 mb-4">
-                            <div class="input-group">
-                                <label id="label-spd-laden" class="flex items-center min-h-[28px]">Velocidad Carga (Knts)</label>
-                                <input type="number" id="spd-laden" class="input-gc" value="10.5" step="any" oninput="markSpeedManualOverride(this)">
                             </div>
                         </div>
 
@@ -17422,6 +17442,16 @@
             // Structural i18n Keys & Literals
             "global_subtitle": { es: "Definir Ruta en Mapa ➔ Calcular Costes ➔ Redactar Contrato ➔ Auditar Riesgo", en: "Define Route on Map ➔ Calculate Costs ➔ Draft Contract ➔ Audit Risk", fr: "Définir l'itinéraire sur la carte ➔ Calculer les coûts ➔ Rédiger le contrat ➔ Auditer le risque" },
             "Definir Ruta en Mapa ➔ Calcular Costes ➔ Redactar Contrato ➔ Auditar Riesgo": { es: "Definir Ruta en Mapa ➔ Calcular Costes ➔ Redactar Contrato ➔ Auditar Riesgo", en: "Define Route on Map ➔ Calculate Costs ➔ Draft Contract ➔ Audit Risk", fr: "Définir l'itinéraire sur la carte ➔ Calculer les coûts ➔ Rédiger le contrat ➔ Auditer le risque" },
+
+            "Mapa": { es: "Mapa", en: "Map", fr: "Carte" },
+            "Calculadora": { es: "Calculadora", en: "Calculator", fr: "Calculateur" },
+            "Decisiones": { es: "Decisiones", en: "Decisions", fr: "Décisions" },
+            "Compatibilidad": { es: "Compatibilidad", en: "Compatibility", fr: "Compatibilité" },
+            "Densidad": { es: "Densidad", en: "Density", fr: "Densité" },
+            "Auditoría": { es: "Auditoría", en: "Audit", fr: "Audit" },
+            "Estrategia de Navegación": { es: "Estrategia de Navegación", en: "Navigation Strategy", fr: "Stratégie de Navigation" },
+            "2. Especificaciones del Buque y Carga / Ship Requirements": { es: "2. Especificaciones del Buque y Carga / Ship Requirements", en: "2. Operations / Ship Requirements", fr: "2. Spécifications du navire et de la cargaison / Exigences" },
+            "OPERATIONS / SHIP REQUIREMENTS": { es: "OPERACIONES / REQUISITOS DEL BUQUE", en: "OPERATIONS / SHIP REQUIREMENTS", fr: "OPÉRATIONS / EXIGENCES DU NAVIRE" },
 
             "map_input_header": { es: "Input geográfico", en: "Geographic Input", fr: "Saisie Géographique" },
             "Input geográfico": { es: "Input geográfico", en: "Geographic Input", fr: "Saisie Géographique" },

@@ -170,6 +170,7 @@
                     const sessionSyncPayload = {
                         user_id: '1c8db801b-b053-4847-bbc4-edd7d0abbe0e',
                         sync_id: normalized,
+                        module_type: 'CORE_PRO_MATCHING',
                         last_action_module: 'CORE_PRO_MATCHING',
                         last_sync_data: {
                             format: 'v2',
@@ -195,11 +196,16 @@
                             updated_at: new Date().toISOString()
                         }
                     };
+                    const lang = typeof globalObject.getActiveLanguage === 'function'
+                        ? globalObject.getActiveLanguage()
+                        : (globalObject.localStorage?.getItem('seacharter_lang') || 'en');
                     globalObject.fetch(getApiUrl('/api/session-sync'), {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
-                            'Accept': 'application/json'
+                            'Accept': 'application/json',
+                            'X-Maritime-Lang': lang,
+                            'X-Sync-Id': normalized
                         },
                         body: JSON.stringify(sessionSyncPayload)
                     }).catch(function() {});

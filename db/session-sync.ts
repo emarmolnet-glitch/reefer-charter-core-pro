@@ -18,12 +18,14 @@ export type SessionSyncData = {
 type SessionSyncInput = {
   userId: string;
   lastSyncData: SessionSyncData;
-  lastActionModule: string;
+  lastActionModule?: string;
+  moduleType?: string;
 };
 
 export type SessionSyncRow = {
   userId: string;
   syncId: string;
+  moduleType?: string;
   lastSyncData: SessionSyncData;
   lastActionModule: string;
   updatedAt: Date;
@@ -32,6 +34,7 @@ export type SessionSyncRow = {
 type SessionSyncDatabaseRow = {
   user_id: string;
   sync_id: string;
+  module_type?: string;
   last_sync_data: SessionSyncData;
   last_action_module: string;
   updated_at: Date;
@@ -82,6 +85,7 @@ function mapSessionSyncRow(row: SessionSyncDatabaseRow): SessionSyncRow {
   return {
     userId: row.user_id,
     syncId: row.sync_id,
+    moduleType: row.module_type || row.last_action_module,
     lastSyncData: {
       ...row.last_sync_data,
       syncId: row.sync_id,
@@ -105,6 +109,11 @@ export async function upsertSessionSync(input: SessionSyncInput) {
     throw new Error(`last_sync_data.vessels[${normalizedVessels.invalidCoordinateIndex}] must include valid latitude and longitude`);
   }
 
+  const moduleType = (typeof input.moduleType === "string" && input.moduleType.trim())
+    || (typeof input.lastActionModule === "string" && input.lastActionModule.trim())
+    || SESSION_SYNC_ACTION_MODULE;
+  const lastActionModule = input.lastActionModule || moduleType;
+
   const completeSyncData = {
     ...input.lastSyncData,
     syncId,
@@ -113,16 +122,16 @@ export async function upsertSessionSync(input: SessionSyncInput) {
   const serializedSyncData = JSON.stringify(completeSyncData);
   const result = await getPool().query<SessionSyncDatabaseRow>(
     `
-      INSERT INTO session_sync (user_id, sync_id, last_sync_data, last_action_module, updated_at)
-      VALUES ($1, $2, $3::jsonb, $4, NOW())
-      ON CONFLICT (user_id) DO UPDATE SET
-        sync_id = EXCLUDED.sync_id,
-        last_sync_data = EXCLUDED.last_sync_data,
+      INSERT INTO session_sync (user_id, sync_id, module_type, last_action_module, last_sync_data, updated_at)
+      VALUES ($1, $2, $3, $4, $5::jsonb, NOW())
+      ON CONFLICT (sync_id, module_type) DO UPDATE SET
+        user_id = EXCLUDED.user_id,
         last_action_module = EXCLUDED.last_action_module,
+        last_sync_data = EXCLUDED.last_sync_data,
         updated_at = NOW()
-      RETURNING user_id, sync_id, last_sync_data, last_action_module, updated_at
+      RETURNING user_id, sync_id, module_type, last_action_module, last_sync_data, updated_at
     `,
-    [input.userId, syncId, serializedSyncData, input.lastActionModule],
+    [input.userId, syncId, moduleType, lastActionModule, serializedSyncData],
   );
 
   return mapSessionSyncRow(result.rows[0]);
@@ -134,7 +143,7 @@ export async function fetchFleetRows() {
     isSchemaReady = true;
   }
   const result = await getPool().query<SessionSyncDatabaseRow>(`
-    SELECT user_id, sync_id, last_sync_data, last_action_module, updated_at
+    SELECT user_id, sync_id, COALESCE(module_type, last_action_module) AS module_type, last_sync_data, last_action_module, updated_at
     FROM session_sync
     ORDER BY updated_at DESC
   `);
@@ -149,9 +158,10 @@ export async function getFleetRow(userId = SESSION_SYNC_USER_ID) {
   }
   const result = await getPool().query<SessionSyncDatabaseRow>(
     `
-      SELECT user_id, sync_id, last_sync_data, last_action_module, updated_at
+      SELECT user_id, sync_id, COALESCE(module_type, last_action_module) AS module_type, last_sync_data, last_action_module, updated_at
       FROM session_sync
       WHERE user_id = $1
+      ORDER BY updated_at DESC
       LIMIT 1
     `,
     [userId],
@@ -170,12 +180,13 @@ export async function getFleetRowBySyncId(syncId: string, userId = SESSION_SYNC_
 
   const result = await getPool().query<SessionSyncDatabaseRow>(
     `
-      SELECT user_id, sync_id, last_sync_data, last_action_module, updated_at
+      SELECT user_id, sync_id, COALESCE(module_type, last_action_module) AS module_type, last_sync_data, last_action_module, updated_at
       FROM session_sync
-      WHERE user_id = $1 AND sync_id = $2
+      WHERE sync_id = $1
+      ORDER BY updated_at DESC
       LIMIT 1
     `,
-    [userId, normalizedSyncId],
+    [normalizedSyncId],
   );
 
   return result.rows[0] ? mapSessionSyncRow(result.rows[0]) : undefined;
