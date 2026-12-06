@@ -1151,41 +1151,69 @@ function escapeHtml(str) {
 }
 
 export function generarAuditoriaMadreFallback(contextoUi = {}) {
+    const activeLang = (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function')
+        ? window.getActiveLanguage()
+        : 'es';
+    const isEn = activeLang === 'en';
+
     const pol = String(contextoUi.pol || 'Rotterdam');
     const pod = String(contextoUi.pod || 'Houston');
     const cargoQty = Number(contextoUi.cargoQty || contextoUi.cargo || 30000);
-    const commodity = String(contextoUi.commodity || 'Siderúrgico / Carga General');
+    const commodity = String(contextoUi.commodity || (isEn ? 'Steel / General Cargo' : 'Siderúrgico / Carga General'));
     const flete = Number(contextoUi.fleteUnitario || contextoUi.fleteEstimado || contextoUi.freightSell || 37.0);
     const breakEven = Number(contextoUi.breakEvenUnitario || contextoUi.breakEven || 28.5);
     const loadRate = Number(contextoUi.loadRate || 5000);
     const dischargeRate = Number(contextoUi.dischargeRate || 2000);
 
     const marginPct = flete > 0 ? ((flete - breakEven) / flete) * 100 : 0;
-    let veredicto = "🟡 Riesgo Moderado - Requiere Ajustes";
+    let veredicto = isEn ? "🟡 Moderate Risk - Adjustments Required" : "🟡 Riesgo Moderado - Requiere Ajustes";
     let badgeClass = "bg-amber-100 text-amber-800 border-amber-300";
     if (marginPct >= 20 && dischargeRate >= 2500) {
-        veredicto = "🟢 Favorable con Cláusulas Protectoras";
+        veredicto = isEn ? "🟢 Favorable with Protective Clauses" : "🟢 Favorable con Cláusulas Protectoras";
         badgeClass = "bg-emerald-100 text-emerald-800 border-emerald-300";
     } else if (flete < breakEven || marginPct < 8) {
-        veredicto = "🔴 Desfavorable - Flete por debajo de Break-Even / Riesgo Operativo";
+        veredicto = isEn ? "🔴 Unfavorable - Freight Below Break-Even / Operational Risk" : "🔴 Desfavorable - Flete por debajo de Break-Even / Riesgo Operativo";
         badgeClass = "bg-rose-100 text-rose-800 border-rose-300";
     }
 
     const proposedFreight = Number((Math.max(flete * 1.08, breakEven * 1.18)).toFixed(2));
     const proposedDischargeRate = Math.max(dischargeRate, 2500);
 
-    return {
-        success: true,
-        accion_ui: "renderizar_auditoria_dss",
-        veredicto_general: veredicto,
-        badge_class: badgeClass,
-        reporte_estrategico: `Auditoría Estratégica Ejecutiva de MADRE para la operación ${pol} ➔ ${pod} (${cargoQty.toLocaleString('es-ES')} MT de ${commodity}).\n\nEl análisis financiero y operativo determina un Break-Even base de $${breakEven.toFixed(2)}/MT frente a un flete nominal de $${flete.toFixed(2)}/MT (Margen neto actual: ${marginPct.toFixed(1)}%).\n\nSe detecta un cuello de botella relevante en el ritmo de descarga (${dischargeRate.toLocaleString('es-ES')} MT/d) que dilata la permanencia en muelle frente a los días efectivos de mar. Asimismo, la ausencia de cláusulas específicas de congestión y régimen WWD SHINC traslada incertidumbre al armador. Se recomienda formalizar la Opción B estratégica, ajustando el flete a $${proposedFreight.toFixed(2)}/MT e implementando protecciones de plancha y laytime.`,
-        variables_perjudiciales: [
+    const reporteEstrategico = isEn
+        ? `MADRE Executive Strategic Audit for operation ${pol} ➔ ${pod} (${cargoQty.toLocaleString('en-US')} MT of ${commodity}).\n\nFinancial and operational analysis identifies a base Break-Even of $${breakEven.toFixed(2)}/MT against a nominal freight of $${flete.toFixed(2)}/MT (Current net margin: ${marginPct.toFixed(1)}%).\n\nA critical bottleneck is detected in the discharge rate (${dischargeRate.toLocaleString('en-US')} MT/d), extending port stay relative to sea transit days. Furthermore, the absence of specific congestion clauses and WWD SHINC regime transfers uncertainty to the shipowner. It is recommended to formalize Strategic Option B, adjusting freight to $${proposedFreight.toFixed(2)}/MT and implementing laytime protective terms.`
+        : `Auditoría Estratégica Ejecutiva de MADRE para la operación ${pol} ➔ ${pod} (${cargoQty.toLocaleString('es-ES')} MT de ${commodity}).\n\nEl análisis financiero y operativo determina un Break-Even base de $${breakEven.toFixed(2)}/MT frente a un flete nominal de $${flete.toFixed(2)}/MT (Margen neto actual: ${marginPct.toFixed(1)}%).\n\nSe detecta un cuello de botella relevante en el ritmo de descarga (${dischargeRate.toLocaleString('es-ES')} MT/d) que dilata la permanencia en muelle frente a los días efectivos de mar. Asimismo, la ausencia de cláusulas específicas de congestión y régimen WWD SHINC traslada incertidumbre al armador. Se recomienda formalizar la Opción B estratégica, ajustando el flete a $${proposedFreight.toFixed(2)}/MT e implementando protecciones de plancha y laytime.`;
+
+    const variablesPerjudiciales = isEn
+        ? [
+            `Reduced discharge rate (${dischargeRate.toLocaleString('en-US')} MT/d) increases Port Days and reduces TCE`,
+            `Exposure to berth delays due to congestion without Reachable on Arrival clause`,
+            `Commercial margin vulnerable to bunker cost overruns during ballast repositioning`
+        ]
+        : [
             `Ritmo de descarga reducido (${dischargeRate.toLocaleString('es-ES')} MT/d) incrementa Port Days y reduce TCE`,
             `Exposición a demoras en atraque por congestión sin cláusula Reachable on Arrival`,
             `Margen comercial vulnerable a sobrecostes de combustible durante navegación de retorno`
-        ],
-        recomendaciones: [
+        ];
+
+    const recomendaciones = isEn
+        ? [
+            {
+                accion: `Agree on guaranteed discharge rate of ${proposedDischargeRate.toLocaleString('en-US')} MT/day WWD SHINC with shore gear`,
+                pro: "Shortens projected port stay by more than 1.8 days and eliminates non-working holiday risks.",
+                contra: "Requires charterer / receiver to assume shore crane coordination or surcharge."
+            },
+            {
+                accion: `Increase Freight Rate to $${proposedFreight.toFixed(2)} / MT (Strategic Option B)`,
+                pro: "Guarantees a robust gross margin and absorbs potential operational contingencies.",
+                contra: "May increase counter-offer resistance at the initial negotiation table."
+            },
+            {
+                accion: "Incorporate WIBON / WIPON Protective Clause with 24h NOR advance notice",
+                pro: "Time lost waiting for berth counts as laytime, protecting the vessel.",
+                contra: "Requires strict master log and harbor pilot records for tender validity."
+            }
+        ]
+        : [
             {
                 accion: `Pactar ritmo de descarga garantizado a ${proposedDischargeRate.toLocaleString('es-ES')} MT/día WWD SHINC con medios de tierra`,
                 pro: "Acorta la estancia portuaria proyectada en más de 1.8 días y elimina riesgos por festivos no computables.",
@@ -1201,7 +1229,16 @@ export function generarAuditoriaMadreFallback(contextoUi = {}) {
                 pro: "El tiempo perdido a la espera de muelle libre computa como tiempo de plancha efectivo protegiendo al buque.",
                 contra: "Exige estricto control de registros de prácticos y capitanía para la validez del tender."
             }
-        ],
+        ];
+
+    return {
+        success: true,
+        accion_ui: "renderizar_auditoria_dss",
+        veredicto_general: veredicto,
+        badge_class: badgeClass,
+        reporte_estrategico: reporteEstrategico,
+        variables_perjudiciales: variablesPerjudiciales,
+        recomendaciones: recomendaciones,
         modificaciones_recap: {
             flete: proposedFreight,
             fleteUnitario: proposedFreight,
@@ -1260,8 +1297,12 @@ export async function solicitarAuditoriaMadre() {
             currentModule: "decisiones",
             contexto_ui: contextoUi,
             contexto: contextoUi,
-            mensaje: "Auditoría Estratégica MADRE para el escenario actual de toma de decisiones."
+            mensaje: "Auditoría Estratégica MADRE para el escenario actual de toma de decisiones.",
+            uiLanguage: activeLang,
+            lang: activeLang
         };
+        payload.uiLanguage = activeLang;
+        payload.lang = activeLang;
 
         let auditResult = null;
         try {
@@ -1271,7 +1312,11 @@ export async function solicitarAuditoriaMadre() {
 
             const response = await fetch(endpoint, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-Maritime-Lang': activeLang
+                },
                 body: JSON.stringify(payload)
             });
 

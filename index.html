@@ -962,6 +962,8 @@
     <link rel="stylesheet" href="./assets/css/sea-assistant.css?v=20260820-chat-footer">
     <link rel="stylesheet" href="./assets/css/provider-tariff-sidebar.css">
     <link rel="stylesheet" href="./assets/css/madre-panel.css">
+    <script src="./public/js_translations/en.js"></script>
+    <script type="module" src="./src/i18n/staticEnglishRuntime.mjs"></script>
     <script defer src="./network-resilience.js?v=20260807-circuit-breaker"></script>
     <script type="module" src="./cargo-taxonomy.mjs"></script>
     <script type="module" src="./clause-matrix.js"></script>
@@ -17749,6 +17751,10 @@
 
         function translatePage(lang) {
             if (!lang) lang = (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang')) || 'es';
+            if (lang === 'en' && typeof window.applyStaticEnglishToDom === 'function') {
+                window.applyStaticEnglishToDom(document.body);
+                return;
+            }
 
             // 1. Explicit [data-i18n] text translation
             document.querySelectorAll('[data-i18n]').forEach(el => {
@@ -17991,8 +17997,16 @@
             if (!lang) lang = 'es';
             try {
                 localStorage.setItem('seacharter_lang', lang);
+                localStorage.setItem('reefer_lang', lang);
+                localStorage.setItem('core_pro_lang', lang);
                 localStorage.setItem('rodahmar_lang', lang);
             } catch (e) {}
+            if (typeof window !== 'undefined') {
+                const detail = { language: lang, lang: lang };
+                window.dispatchEvent(new CustomEvent('language:change', { detail }));
+                window.dispatchEvent(new CustomEvent('seacharter:language-change', { detail }));
+                window.dispatchEvent(new CustomEvent('core-pro:language-change', { detail }));
+            }
             if (typeof document !== 'undefined' && document.documentElement) {
                 document.documentElement.lang = (lang === 'auto' ? 'es' : (lang.startsWith('zh') ? 'zh-CN' : lang));
             }
@@ -18002,6 +18016,9 @@
             }
             updateSidebarLanguageUI(lang);
             translatePage(lang === 'auto' ? 'es' : lang);
+            if (typeof window.handleRodahmarLanguageChange === 'function' && !window.__inRodahmarLanguageChange) {
+                window.handleRodahmarLanguageChange(lang);
+            }
             if (typeof autoPopulateRouteLimits === 'function') autoPopulateRouteLimits();
             if (typeof runEngine === 'function') runEngine();
         }
@@ -46332,41 +46349,69 @@ function scheduleReactiveEngine() {
         }
 
         function generarAuditoriaMadreFallback(contextoUi = {}) {
+            const activeLang = (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function')
+                ? window.getActiveLanguage()
+                : 'es';
+            const isEn = activeLang === 'en';
+
             const pol = String(contextoUi.pol || 'Rotterdam');
             const pod = String(contextoUi.pod || 'Houston');
             const cargoQty = Number(contextoUi.cargoQty || contextoUi.cargo || 30000);
-            const commodity = String(contextoUi.commodity || 'Siderúrgico / Carga General');
+            const commodity = String(contextoUi.commodity || (isEn ? 'Steel / General Cargo' : 'Siderúrgico / Carga General'));
             const flete = Number(contextoUi.fleteUnitario || contextoUi.fleteEstimado || contextoUi.freightSell || 37.0);
             const breakEven = Number(contextoUi.breakEvenUnitario || contextoUi.breakEven || 28.5);
             const loadRate = Number(contextoUi.loadRate || 5000);
             const dischargeRate = Number(contextoUi.dischargeRate || 2000);
 
             const marginPct = flete > 0 ? ((flete - breakEven) / flete) * 100 : 0;
-            let veredicto = "🟡 Riesgo Moderado - Requiere Ajustes";
+            let veredicto = isEn ? "🟡 Moderate Risk - Adjustments Required" : "🟡 Riesgo Moderado - Requiere Ajustes";
             let badgeClass = "bg-amber-100 text-amber-800 border-amber-300";
             if (marginPct >= 20 && dischargeRate >= 2500) {
-                veredicto = "🟢 Favorable con Cláusulas Protectoras";
+                veredicto = isEn ? "🟢 Favorable with Protective Clauses" : "🟢 Favorable con Cláusulas Protectoras";
                 badgeClass = "bg-emerald-100 text-emerald-800 border-emerald-300";
             } else if (flete < breakEven || marginPct < 8) {
-                veredicto = "🔴 Desfavorable - Flete por debajo de Break-Even / Riesgo Operativo";
+                veredicto = isEn ? "🔴 Unfavorable - Freight Below Break-Even / Operational Risk" : "🔴 Desfavorable - Flete por debajo de Break-Even / Riesgo Operativo";
                 badgeClass = "bg-rose-100 text-rose-800 border-rose-300";
             }
 
             const proposedFreight = Number((Math.max(flete * 1.08, breakEven * 1.18)).toFixed(2));
             const proposedDischargeRate = Math.max(dischargeRate, 2500);
 
-            return {
-                success: true,
-                accion_ui: "renderizar_auditoria_dss",
-                veredicto_general: veredicto,
-                badge_class: badgeClass,
-                reporte_estrategico: `Auditoría Estratégica Ejecutiva de MADRE para la operación ${pol} ➔ ${pod} (${cargoQty.toLocaleString('es-ES')} MT de ${commodity}).\n\nEl análisis financiero y operativo determina un Break-Even base de $${breakEven.toFixed(2)}/MT frente a un flete nominal de $${flete.toFixed(2)}/MT (Margen neto actual: ${marginPct.toFixed(1)}%).\n\nSe detecta un cuello de botella relevante en el ritmo de descarga (${dischargeRate.toLocaleString('es-ES')} MT/d) que dilata la permanencia en muelle frente a los días efectivos de mar. Asimismo, la ausencia de cláusulas específicas de congestión y régimen WWD SHINC traslada incertidumbre al armador. Se recomienda formalizar la Opción B estratégica, ajustando el flete a $${proposedFreight.toFixed(2)}/MT e implementando protecciones de plancha y laytime.`,
-                variables_perjudiciales: [
+            const reporteEstrategico = isEn
+                ? `MADRE Executive Strategic Audit for operation ${pol} ➔ ${pod} (${cargoQty.toLocaleString('en-US')} MT of ${commodity}).\n\nFinancial and operational analysis identifies a base Break-Even of $${breakEven.toFixed(2)}/MT against a nominal freight of $${flete.toFixed(2)}/MT (Current net margin: ${marginPct.toFixed(1)}%).\n\nA critical bottleneck is detected in the discharge rate (${dischargeRate.toLocaleString('en-US')} MT/d), extending port stay relative to sea transit days. Furthermore, the absence of specific congestion clauses and WWD SHINC regime transfers uncertainty to the shipowner. It is recommended to formalize Strategic Option B, adjusting freight to $${proposedFreight.toFixed(2)}/MT and implementing laytime protective terms.`
+                : `Auditoría Estratégica Ejecutiva de MADRE para la operación ${pol} ➔ ${pod} (${cargoQty.toLocaleString('es-ES')} MT de ${commodity}).\n\nEl análisis financiero y operativo determina un Break-Even base de $${breakEven.toFixed(2)}/MT frente a un flete nominal de $${flete.toFixed(2)}/MT (Margen neto actual: ${marginPct.toFixed(1)}%).\n\nSe detecta un cuello de botella relevante en el ritmo de descarga (${dischargeRate.toLocaleString('es-ES')} MT/d) que dilata la permanencia en muelle frente a los días efectivos de mar. Asimismo, la ausencia de cláusulas específicas de congestión y régimen WWD SHINC traslada incertidumbre al armador. Se recomienda formalizar la Opción B estratégica, ajustando el flete a $${proposedFreight.toFixed(2)}/MT e implementando protecciones de plancha y laytime.`;
+
+            const variablesPerjudiciales = isEn
+                ? [
+                    `Reduced discharge rate (${dischargeRate.toLocaleString('en-US')} MT/d) increases Port Days and reduces TCE`,
+                    `Exposure to berth delays due to congestion without Reachable on Arrival clause`,
+                    `Commercial margin vulnerable to bunker cost overruns during ballast repositioning`
+                ]
+                : [
                     `Ritmo de descarga reducido (${dischargeRate.toLocaleString('es-ES')} MT/d) incrementa Port Days y reduce TCE`,
                     `Exposición a demoras en atraque por congestión sin cláusula Reachable on Arrival`,
                     `Margen comercial vulnerable a sobrecostes de combustible durante navegación de retorno`
-                ],
-                recomendaciones: [
+                ];
+
+            const recomendaciones = isEn
+                ? [
+                    {
+                        accion: `Agree on guaranteed discharge rate of ${proposedDischargeRate.toLocaleString('en-US')} MT/day WWD SHINC with shore gear`,
+                        pro: "Shortens projected port stay by more than 1.8 days and eliminates non-working holiday risks.",
+                        contra: "Requires charterer / receiver to assume shore crane coordination or surcharge."
+                    },
+                    {
+                        accion: `Increase Freight Rate to $${proposedFreight.toFixed(2)} / MT (Strategic Option B)`,
+                        pro: "Guarantees a robust gross margin and absorbs potential operational contingencies.",
+                        contra: "May increase counter-offer resistance at the initial negotiation table."
+                    },
+                    {
+                        accion: "Incorporate WIBON / WIPON Protective Clause with 24h NOR advance notice",
+                        pro: "Time lost waiting for berth counts as laytime, protecting the vessel.",
+                        contra: "Requires strict master log and harbor pilot records for tender validity."
+                    }
+                ]
+                : [
                     {
                         accion: `Pactar ritmo de descarga garantizado a ${proposedDischargeRate.toLocaleString('es-ES')} MT/día WWD SHINC con medios de tierra`,
                         pro: "Acorta la estancia portuaria proyectada en más de 1.8 días y elimina riesgos por festivos no computables.",
@@ -46382,7 +46427,16 @@ function scheduleReactiveEngine() {
                         pro: "El tiempo perdido a la espera de muelle libre computa como tiempo de plancha efectivo protegiendo al buque.",
                         contra: "Exige estricto control de registros de prácticos y capitanía para la validez del tender."
                     }
-                ],
+                ];
+
+            return {
+                success: true,
+                accion_ui: "renderizar_auditoria_dss",
+                veredicto_general: veredicto,
+                badge_class: badgeClass,
+                reporte_estrategico: reporteEstrategico,
+                variables_perjudiciales: variablesPerjudiciales,
+                recomendaciones: recomendaciones,
                 modificaciones_recap: {
                     flete: proposedFreight,
                     fleteUnitario: proposedFreight,
@@ -46441,7 +46495,9 @@ function scheduleReactiveEngine() {
                     currentModule: "decisiones",
                     contexto_ui: contextoUi,
                     contexto: contextoUi,
-                    mensaje: "Auditoría Estratégica MADRE para el escenario actual de toma de decisiones."
+                    mensaje: "Auditoría Estratégica MADRE para el escenario actual de toma de decisiones.",
+                    uiLanguage: activeLang,
+                    lang: activeLang
                 };
 
                 let auditResult = null;
@@ -46452,7 +46508,11 @@ function scheduleReactiveEngine() {
 
                     const response = await fetch(endpoint, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-Maritime-Lang': activeLang
+                        },
                         body: JSON.stringify(payload)
                     });
 
@@ -54303,7 +54363,9 @@ Example:
                 UserContext: {
                     source: 'SeaCharter Core PRO',
                     generatedAt: new Date().toISOString(),
-                    locale: document.documentElement.lang || 'es',
+                    locale: (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (document.documentElement.lang || 'es'),
+                    uiLanguage: (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (document.documentElement.lang || 'es'),
+                    lang: (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (document.documentElement.lang || 'es'),
                     reportMode: dossier.modo_informe,
                     strictReport: dossier.informe_estricto,
                     voyageReference: getSafeActiveContractRef(),
@@ -54761,6 +54823,12 @@ Example:
 
             try {
                 const datos = recopilarDatosParaInformeMaster();
+                const activeMasterLang = (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function')
+                    ? window.getActiveLanguage()
+                    : (document.documentElement.lang || 'es');
+                datos.uiLanguage = activeMasterLang;
+                datos.lang = activeMasterLang;
+
                 const abortController = new AbortController();
                 const timeoutId = window.setTimeout(() => abortController.abort(), 45000);
                 let respuesta;
@@ -54769,7 +54837,8 @@ Example:
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
-                            'Accept': 'application/json'
+                            'Accept': 'application/json',
+                            'X-Maritime-Lang': activeMasterLang
                         },
                         body: JSON.stringify(datos),
                         signal: abortController.signal
@@ -77030,188 +77099,180 @@ window.actualizarGrabCapacityVisibility = function() {
     }
   </style>
 
-  <div id="google_translate_element" style="display:none;" translate="no" class="notranslate"></div>
+    <div id="google_translate_element" style="display:none;" translate="no" class="notranslate"></div>
 
   <script type="text/javascript">
     (function() {
-      // --- 1. UTILIDADES PARA MANIPULACIÓN DE COOKIES ---
+      // ============================================================================
+      // ARQUITECTURA DEFINITIVA I18N TRI-MODAL (RODAHMAR / REEFER CHARTER CORE PRO)
+      // MODO 1: Español nativo ("es") -> Google Translate 100% OFF, notranslate
+      // MODO 2: Inglés estático nativo ("en") -> Google Translate 100% OFF, en.js + staticEnglishRuntime
+      // MODO 3: Idiomas secundarios -> Base en español + Google Translate on demand
+      // ============================================================================
+
       function setGoogTransCookie(targetLang) {
-        const cookieVal = '/es/' + targetLang;
-        document.cookie = 'googtrans=' + cookieVal + '; path=/; SameSite=Lax';
+        const cookieVal = "/es/" + targetLang;
+        document.cookie = "googtrans=" + cookieVal + "; path=/; SameSite=Lax";
         const host = window.location.hostname;
-        if (host && host !== 'localhost') {
-          document.cookie = 'googtrans=' + cookieVal + '; path=/; domain=' + host + '; SameSite=Lax';
-          const parts = host.split('.');
+        if (host && host !== "localhost") {
+          document.cookie = "googtrans=" + cookieVal + "; path=/; domain=" + host + "; SameSite=Lax";
+          const parts = host.split(".");
           if (parts.length >= 2) {
-            document.cookie = 'googtrans=' + cookieVal + '; path=/; domain=.' + parts.slice(-2).join('.') + '; SameSite=Lax';
+            document.cookie = "googtrans=" + cookieVal + "; path=/; domain=." + parts.slice(-2).join(".") + "; SameSite=Lax";
           }
         }
       }
 
       function clearGoogTransCookie() {
-        const expiry = 'expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;';
-        document.cookie = 'googtrans=; ' + expiry;
+        const expiry = "expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
+        document.cookie = "googtrans=; " + expiry;
         const host = window.location.hostname;
-        if (host && host !== 'localhost') {
-          document.cookie = 'googtrans=; ' + expiry + ' domain=' + host + ';';
-          const parts = host.split('.');
+        const domains = ["", host, "." + host];
+        if (host && host !== "localhost") {
+          const parts = host.split(".");
           if (parts.length >= 2) {
-            document.cookie = 'googtrans=; ' + expiry + ' domain=.' + parts.slice(-2).join('.') + ';';
+            domains.push("." + parts.slice(-2).join("."));
           }
         }
+        const paths = ["/", "/api", ""];
+        ["googtrans", "googtrans_saved"].forEach(cName => {
+          domains.forEach(d => {
+            paths.forEach(p => {
+              document.cookie = cName + "=; " + expiry + (p ? " path=" + p + ";" : "") + (d ? " domain=" + d + ";" : "");
+            });
+          });
+        });
       }
 
-      // --- 2. DETECCIÓN AUTOMÁTICA UNIVERSAL DE IDIOMA (🌐 AUTO PARA CUALQUIER PAÍS) ---
-      let manualLang = null;
-      try {
-        manualLang = localStorage.getItem('rodahmar_lang');
-      } catch (e) {}
-
-      let activeLang = 'es';
-      if (!manualLang || manualLang === 'auto') {
-        const browserLang = (navigator.language || navigator.userLanguage || 'es').toLowerCase();
-        const targetLang = browserLang.startsWith('zh') ? 'zh-CN' : browserLang.split('-')[0];
-        if (targetLang && targetLang !== 'es') {
-          setGoogTransCookie(targetLang);
-          activeLang = targetLang;
-        } else {
-          clearGoogTransCookie();
-        }
-      } else if (manualLang === 'es') {
-        clearGoogTransCookie();
-        activeLang = 'es';
-      } else {
-        setGoogTransCookie(manualLang);
-        activeLang = manualLang;
-      }
-
-      // Configuración silenciosa de Google Translate
-      window.googleTranslateElementInit = function() {
+      function syncStorageLang(lang) {
         try {
-          if (window.google && window.google.translate) {
-            new window.google.translate.TranslateElement({
-              pageLanguage: 'es',
-              autoDisplay: false
-            }, 'google_translate_element');
-          }
-        } catch (err) {
-          console.warn('[GoogleTranslate] Error de inicialización:', err);
-        }
-      };
-
-      // Inyección oficial del script de Google Translate
-      const gtScript = document.createElement('script');
-      gtScript.type = 'text/javascript';
-      gtScript.src = 'https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit';
-      gtScript.async = true;
-      document.head.appendChild(gtScript);
-
-      // --- 3. CONECTAR Y POBLAR EL SELECTOR DE IDIOMA EN EL SIDEBAR ---
-      function syncSelectorUI() {
-        const selector = document.getElementById('language-selector');
-        if (!selector) return;
-
-        // Si el selector aún no tiene la opción 'auto', inyectamos la lista universal completa
-        if (!selector.querySelector('option[value="auto"]')) {
-          selector.innerHTML = [
-            '<option value="auto">🌐 AUTO</option>',
-            '<option value="es">ES - Español</option>',
-            '<option value="en">EN - English</option>',
-            '<option value="fr">FR - Français</option>',
-            '<option value="ar">AR - العربية</option>',
-            '<option value="pt">PT - Português</option>',
-            '<option value="de">DE - Deutsch</option>',
-            '<option value="it">IT - Italiano</option>',
-            '<option value="tr">TR - Türkçe</option>',
-            '<option value="zh-CN">ZH - 中文</option>'
-          ].join('');
-        }
-
-        const currentPref = manualLang || 'auto';
-        if (selector.value !== currentPref) {
-          selector.value = currentPref;
-        }
-
-        if (typeof window.updateSidebarLanguageUI === 'function') {
-          window.updateSidebarLanguageUI(currentPref === 'auto' ? 'es' : currentPref);
-        }
+          localStorage.setItem("seacharter_lang", lang);
+          localStorage.setItem("reefer_lang", lang);
+          localStorage.setItem("core_pro_lang", lang);
+          localStorage.setItem("rodahmar_lang", lang);
+        } catch (e) {}
+        const detail = { language: lang, lang: lang };
+        window.dispatchEvent(new CustomEvent("language:change", { detail }));
+        window.dispatchEvent(new CustomEvent("seacharter:language-change", { detail }));
+        window.dispatchEvent(new CustomEvent("core-pro:language-change", { detail }));
       }
 
-      let isChanging = false;
-      function onRodahmarLanguageChange(val) {
-        if (isChanging) return;
-        isChanging = true;
+      function getInitialLang() {
+        let saved = null;
         try {
-          localStorage.setItem('rodahmar_lang', val);
-          localStorage.setItem('seacharter_lang', val === 'auto' ? 'es' : val);
+          saved = localStorage.getItem("reefer_lang") ||
+                  localStorage.getItem("seacharter_lang") ||
+                  localStorage.getItem("core_pro_lang") ||
+                  localStorage.getItem("rodahmar_lang");
         } catch (e) {}
 
-        if (val === 'es') {
-          clearGoogTransCookie();
-          if (document.documentElement) document.documentElement.lang = 'es';
+        if (!saved || saved === "auto") {
+          const browserLang = (navigator.language || navigator.userLanguage || "es").toLowerCase();
+          const target = browserLang.startsWith("zh") ? "zh-CN" : browserLang.split("-")[0];
+          return target || "es";
+        }
+        return saved;
+      }
+
+      let activeLang = getInitialLang();
+
+      // --- MODO 1: ESPAÑOL NATIVO ("es") ---
+      if (activeLang === "es") {
+        clearGoogTransCookie();
+        if (document.documentElement) {
+          document.documentElement.lang = "es";
+          document.documentElement.classList.add("notranslate");
+          document.documentElement.setAttribute("translate", "no");
+        }
+        // Google Translate completamente apagado
+      }
+      // --- MODO 2: INGLÉS ESTÁTICO NATIVO ("en") ---
+      else if (activeLang === "en") {
+        clearGoogTransCookie();
+        if (document.documentElement) {
+          document.documentElement.lang = "en";
+          document.documentElement.classList.add("notranslate");
+          document.documentElement.setAttribute("translate", "no");
+        }
+
+        // Si el DOM venía mutado por Google Translate de una sesión anterior, recarga limpia
+        const wasMutatedByGT = (document.documentElement && (
+          document.documentElement.classList.contains("translated-ltr") ||
+          document.documentElement.classList.contains("translated-rtl") ||
+          document.querySelector("font")
+        ));
+        if (wasMutatedByGT) {
+          syncStorageLang("en");
           location.reload();
           return;
         }
 
-        let target = val;
-        if (val === 'auto') {
-          const browserLang = (navigator.language || navigator.userLanguage || 'es').toLowerCase();
-          const targetLang = browserLang.startsWith('zh') ? 'zh-CN' : browserLang.split('-')[0];
-          if (!targetLang || targetLang === 'es') {
-            clearGoogTransCookie();
-            location.reload();
-            return;
-          }
-          target = targetLang;
-        } else if (val === 'zh') {
-          target = 'zh-CN';
+        // Google Translate completamente apagado
+        if (typeof window.applyStaticEnglishToDom === "function") {
+          window.applyStaticEnglishToDom(document.body);
         }
-
-        setGoogTransCookie(target);
-        if (document.documentElement) document.documentElement.lang = target;
-
-        const combo = document.querySelector('.goog-te-combo');
-        if (combo) {
-          combo.value = target;
-          combo.dispatchEvent(new Event('change'));
-          isChanging = false;
-        } else {
-          location.reload();
+        if (typeof window.startStaticEnglishObserver === "function") {
+          window.startStaticEnglishObserver();
         }
       }
-
-      window.handleRodahmarLanguageChange = onRodahmarLanguageChange;
-      window.changeLanguage = function(val) {
-        if (typeof window.updateSidebarLanguageUI === 'function') {
-          window.updateSidebarLanguageUI(val);
+      // --- MODO 3: IDIOMAS SECUNDARIOS (Google Translate bajo demanda) ---
+      else {
+        setGoogTransCookie(activeLang.startsWith("zh") ? "zh-CN" : activeLang);
+        if (document.documentElement) {
+          document.documentElement.lang = activeLang;
+          document.documentElement.classList.remove("notranslate");
+          document.documentElement.removeAttribute("translate");
         }
-        onRodahmarLanguageChange(val);
-      };
 
-      // --- 4. PROTECCIÓN DE NÚMEROS Y SIGLAS TÉCNICAS (notranslate) ---
+        window.googleTranslateElementInit = function() {
+          try {
+            if (window.google && window.google.translate) {
+              new window.google.translate.TranslateElement({
+                pageLanguage: "es",
+                autoDisplay: false
+              }, "google_translate_element");
+            }
+          } catch (err) {
+            console.warn("[GoogleTranslate] Error de inicialización:", err);
+          }
+        };
+
+        const gtScript = document.createElement("script");
+        gtScript.type = "text/javascript";
+        gtScript.src = "https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit";
+        gtScript.async = true;
+        document.head.appendChild(gtScript);
+
+        applyNotranslateProtections();
+      }
+
+      // --- CORTAFUEGOS DE SIGLAS (NUNCA EN "es" NI EN "en") ---
       function applyNotranslateProtections() {
+        const currentLang = (activeLang || "es").toLowerCase();
+        if (currentLang === "es" || currentLang === "en") {
+          return;
+        }
         try {
-          // 1) Todos los <input>, <select> de referencia y campos numéricos
-          document.querySelectorAll('input, #global-ref-selector, #dossier-modal-reference, #new-estimation-current-reference').forEach(el => {
-            el.setAttribute('translate', 'no');
-            el.classList.add('notranslate');
+          // 1) Inputs y referencias
+          document.querySelectorAll("input, #global-ref-selector, #dossier-modal-reference, #new-estimation-current-reference").forEach(el => {
+            el.setAttribute("translate", "no");
+            el.classList.add("notranslate");
           });
 
-          // 2) Siglas operativas marítimas y terrestres
-          const acronyms = ['POL', 'POD', 'MT', 'RT', 'NM', 'DWT', 'TCE', 'LDM', 'OWN', 'CHR', 'CRM', 'LOG', 'IMO', 'AIS', 'FOB', 'CIF', 'BDI'];
-          const acronymRegex = new RegExp('\\b(' + acronyms.join('|') + ')\\b', 'g');
+          // 2) Siglas marítimas y reefer completas
+          const acronyms = ["POL", "POD", "NM", "MT", "CBFT", "DWT", "TCE", "VLSFO", "MGO", "GENCON", "FIOST", "SHINC", "SHEX", "CA", "REEFER", "IMO", "RT", "LDM", "OWN", "CHR", "CRM", "LOG", "AIS", "FOB", "CIF", "BDI"];
+          const acronymRegex = new RegExp("\\b(" + acronyms.join("|") + ")\\b", "g");
 
-          document.querySelectorAll('span, th, td, label, div, b, strong').forEach(el => {
+          document.querySelectorAll("span, th, td, label, div, b, strong").forEach(el => {
             if (el.children.length === 0) {
-              const txt = (el.textContent || '').trim();
-              if (acronyms.includes(txt) || txt.startsWith('RDM/') || txt.startsWith('# REF:')) {
-                el.setAttribute('translate', 'no');
-                el.classList.add('notranslate');
+              const txt = (el.textContent || "").trim();
+              if (acronyms.includes(txt) || txt.startsWith("RDM/") || txt.startsWith("# REF:")) {
+                el.setAttribute("translate", "no");
+                el.classList.add("notranslate");
               }
             }
           });
 
-          // Envolver siglas dentro de textos para que Google Translate no las altere
           const walker = document.createTreeWalker(
             document.body,
             NodeFilter.SHOW_TEXT,
@@ -77222,10 +77283,10 @@ window.actualizarGrabCapacityVisibility = function() {
                 }
                 const parent = node.parentElement;
                 if (!parent) return NodeFilter.FILTER_REJECT;
-                if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT', 'SELECT', 'OPTION'].includes(parent.tagName)) {
+                if (["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "SELECT", "OPTION"].includes(parent.tagName)) {
                   return NodeFilter.FILTER_REJECT;
                 }
-                if (parent.classList.contains('notranslate') || parent.getAttribute('translate') === 'no') {
+                if (parent.classList.contains("notranslate") || parent.getAttribute("translate") === "no") {
                   return NodeFilter.FILTER_REJECT;
                 }
                 return NodeFilter.FILTER_ACCEPT;
@@ -77249,9 +77310,9 @@ window.actualizarGrabCapacityVisibility = function() {
               if (match.index > lastIdx) {
                 frag.appendChild(document.createTextNode(val.substring(lastIdx, match.index)));
               }
-              const span = document.createElement('span');
-              span.setAttribute('translate', 'no');
-              span.className = 'notranslate';
+              const span = document.createElement("span");
+              span.setAttribute("translate", "no");
+              span.className = "notranslate";
               span.textContent = match[0];
               frag.appendChild(span);
               lastIdx = acronymRegex.lastIndex;
@@ -77266,45 +77327,150 @@ window.actualizarGrabCapacityVisibility = function() {
         } catch (e) {}
       }
 
+      // --- CAMBIO CONTROLADO DE IDIOMA ---
+      let isChanging = false;
+      function onRodahmarLanguageChange(val) {
+        if (isChanging) return;
+        isChanging = true;
+        window.__inRodahmarLanguageChange = true;
+        const previousLang = activeLang;
+        let target = val;
+        if (val === "auto") {
+          const browserLang = (navigator.language || navigator.userLanguage || "es").toLowerCase();
+          target = browserLang.startsWith("zh") ? "zh-CN" : browserLang.split("-")[0];
+          if (!target) target = "es";
+        } else if (val === "zh") {
+          target = "zh-CN";
+        }
+
+        activeLang = target;
+        syncStorageLang(target);
+
+        // Modo 1: "es"
+        if (target === "es") {
+          clearGoogTransCookie();
+          if (document.documentElement) {
+            document.documentElement.lang = "es";
+            document.documentElement.classList.add("notranslate");
+            document.documentElement.setAttribute("translate", "no");
+          }
+          location.reload();
+          return;
+        }
+
+        // Modo 2: "en"
+        if (target === "en") {
+          clearGoogTransCookie();
+          if (document.documentElement) {
+            document.documentElement.lang = "en";
+            document.documentElement.classList.add("notranslate");
+            document.documentElement.setAttribute("translate", "no");
+          }
+          // Si venía de idioma secundario con Google Translate activo, recarga limpia
+          if (previousLang !== "es" && previousLang !== "en") {
+            location.reload();
+            return;
+          }
+          if (typeof window.applyStaticEnglishToDom === "function") {
+            window.applyStaticEnglishToDom(document.body);
+          }
+          if (typeof window.startStaticEnglishObserver === "function") {
+            window.startStaticEnglishObserver();
+          }
+          isChanging = false;
+          window.__inRodahmarLanguageChange = false;
+          return;
+        }
+
+        // Modo 3: Idiomas secundarios
+        // Si venía de "en" estático, recargar para restablecer DOM base en español
+        if (previousLang === "en") {
+          setGoogTransCookie(target);
+          location.reload();
+          return;
+        }
+
+        setGoogTransCookie(target);
+        if (document.documentElement) {
+          document.documentElement.lang = target;
+          document.documentElement.classList.remove("notranslate");
+          document.documentElement.removeAttribute("translate");
+        }
+
+        const combo = document.querySelector(".goog-te-combo");
+        if (combo) {
+          combo.value = target;
+          combo.dispatchEvent(new Event("change"));
+          isChanging = false;
+          window.__inRodahmarLanguageChange = false;
+        } else {
+          location.reload();
+        }
+      }
+
+      window.handleRodahmarLanguageChange = onRodahmarLanguageChange;
+      window.changeLanguage = function(val) {
+        if (typeof window.updateSidebarLanguageUI === "function") {
+          window.updateSidebarLanguageUI(val);
+        }
+        onRodahmarLanguageChange(val);
+      };
+
+      function syncSelectorUI() {
+        const selector = document.getElementById("language-selector");
+        if (!selector) return;
+
+        if (!selector.querySelector("option[value=\"auto\"]")) {
+          selector.innerHTML = [
+            "<option value=\"auto\">🌐 AUTO</option>",
+            "<option value=\"es\">ES - Español</option>",
+            "<option value=\"en\">EN - English</option>",
+            "<option value=\"fr\">FR - Français</option>",
+            "<option value=\"ar\">AR - العربية</option>",
+            "<option value=\"pt\">PT - Português</option>",
+            "<option value=\"de\">DE - Deutsch</option>",
+            "<option value=\"it\">IT - Italiano</option>",
+            "<option value=\"tr\">TR - Türkçe</option>",
+            "<option value=\"zh-CN\">ZH - 中文</option>"
+          ].join("");
+        }
+
+        let currentPref = "es";
+        try {
+          currentPref = localStorage.getItem("reefer_lang") ||
+                        localStorage.getItem("seacharter_lang") ||
+                        localStorage.getItem("rodahmar_lang") ||
+                        "es";
+        } catch (e) {}
+
+        if (selector.value !== currentPref) {
+          selector.value = currentPref;
+        }
+
+        if (typeof window.updateSidebarLanguageUI === "function") {
+          window.updateSidebarLanguageUI(currentPref === "auto" ? "es" : currentPref);
+        }
+      }
+
       function initLanguageIntegration() {
         syncSelectorUI();
-        applyNotranslateProtections();
-        const selector = document.getElementById('language-selector');
+        if (activeLang !== "es" && activeLang !== "en") {
+          applyNotranslateProtections();
+        }
+        const selector = document.getElementById("language-selector");
         if (selector && !selector.dataset.gtBound) {
-          selector.dataset.gtBound = 'true';
-          selector.addEventListener('change', function() {
+          selector.dataset.gtBound = "true";
+          selector.addEventListener("change", function() {
             onRodahmarLanguageChange(this.value);
           });
         }
       }
 
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initLanguageIntegration);
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", initLanguageIntegration);
       } else {
         initLanguageIntegration();
       }
-
-      // Observador de mutaciones para proteger nuevos inputs dinámicos
-      try {
-        const observer = new MutationObserver(mutations => {
-          let hasNewNodes = false;
-          for (const m of mutations) {
-            if (m.addedNodes && m.addedNodes.length > 0) {
-              hasNewNodes = true;
-              break;
-            }
-          }
-          if (hasNewNodes) {
-            document.querySelectorAll('input:not([translate="no"])').forEach(input => {
-              input.setAttribute('translate', 'no');
-              input.classList.add('notranslate');
-            });
-          }
-        });
-        if (document.body) {
-          observer.observe(document.body, { childList: true, subtree: true });
-        }
-      } catch (e) {}
     })();
   </script>
   <script>

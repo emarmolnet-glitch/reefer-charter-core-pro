@@ -39,6 +39,12 @@ function copyLegacyAssets() {
         cpSync(publicSource, publicTarget, { recursive: true });
       }
 
+      const jsTranslationsSource = resolve(publicSource, "js_translations");
+      const jsTranslationsTarget = resolve(dist, "js_translations");
+      if (existsSync(jsTranslationsSource)) {
+        cpSync(jsTranslationsSource, jsTranslationsTarget, { recursive: true });
+      }
+
       for (const asset of legacyAssets) {
         const source = resolve(root, asset);
         if (!existsSync(source)) {
