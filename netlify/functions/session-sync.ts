@@ -12,13 +12,15 @@ let isSchemaReady = false;
 
 type SessionSyncRequest = {
   user_id?: unknown;
+  sync_id?: unknown;
+  module_type?: unknown;
   last_sync_data?: unknown;
   last_action_module?: unknown;
 };
 
 const MAX_SYNC_PAYLOAD_BYTES = 10 * 1024 * 1024;
 
-const headers = {
+const headers: Record<string, string> = {
   "cache-control": "no-store",
 };
 
@@ -31,14 +33,45 @@ function payloadTooLarge() {
   return Response.json({ success: false, error: "Payload exceeds the 10 MB limit" }, { status: 413, headers });
 }
 
+async function forwardToDataBridgeIfConfigured(payload: unknown, syncId: string, lang: string) {
+  const apiUrl = String(process.env.DATA_BRIDGE_API_URL || process.env.VITE_DATA_BRIDGE_API_URL || "").trim();
+  if (!apiUrl) return;
+  try {
+    const endpoint = new URL("/api/dual-trading-chartering-sync", `${apiUrl.replace(/\/+$/, "")}/`);
+    const secret = String(process.env.DATA_BRIDGE_API_SECRET || process.env.VITE_DATA_BRIDGE_API_SECRET || "").trim();
+    await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-Maritime-Lang": lang,
+        "X-Sync-Id": syncId,
+        ...(secret ? { Authorization: `Bearer ${secret}` } : {}),
+      },
+      body: JSON.stringify(payload),
+    }).catch((err) => console.warn("[session-sync] DataBridge forward warning:", err?.message || err));
+  } catch (err) {
+    console.warn("[session-sync] DataBridge forward warning:", err);
+  }
+}
+
 export default async (req: Request) => {
+  const maritimeLang = req.headers.get("x-maritime-lang") || "en";
+  const headerSyncId = req.headers.get("x-sync-id") || "";
+
   if (req.method === "GET") {
     if (!isSchemaReady) {
       await ensureApplicationSchema();
       isSchemaReady = true;
     }
     const rows = await fetchFleetRows();
-    return Response.json({ success: true, session_sync: rows }, { headers });
+    return Response.json({ success: true, session_sync: rows }, {
+      headers: {
+        ...headers,
+        "X-Maritime-Lang": maritimeLang,
+        ...(headerSyncId ? { "X-Sync-Id": headerSyncId } : {}),
+      },
+    });
   }
 
   if (req.method !== "POST") {
@@ -57,13 +90,17 @@ export default async (req: Request) => {
       return Response.json({ success: false, error: "A JSON body is required" }, { status: 400, headers });
     }
 
-    if (body.user_id !== SESSION_SYNC_USER_ID) {
-      return Response.json({ success: false, error: "Invalid user_id" }, { status: 400, headers });
-    }
+    const userId = typeof body.user_id === "string" && body.user_id.trim()
+      ? body.user_id.trim()
+      : SESSION_SYNC_USER_ID;
 
-    if (body.last_action_module !== SESSION_SYNC_ACTION_MODULE) {
-      return Response.json({ success: false, error: "Invalid last_action_module" }, { status: 400, headers });
-    }
+    const moduleType = (typeof body.module_type === "string" && body.module_type.trim())
+      || (typeof body.last_action_module === "string" && body.last_action_module.trim())
+      || SESSION_SYNC_ACTION_MODULE;
+
+    const lastActionModule = typeof body.last_action_module === "string" && body.last_action_module.trim()
+      ? body.last_action_module.trim()
+      : moduleType;
 
     const lastSyncData = body.last_sync_data as Record<string, unknown> | null;
     if (!lastSyncData || typeof lastSyncData !== "object" || Array.isArray(lastSyncData)) {
@@ -76,9 +113,12 @@ export default async (req: Request) => {
 
     const syncId = typeof lastSyncData.syncId === "string" && lastSyncData.syncId.trim()
       ? lastSyncData.syncId.trim()
-      : typeof lastSyncData.sync_id === "string"
+      : typeof lastSyncData.sync_id === "string" && lastSyncData.sync_id.trim()
         ? lastSyncData.sync_id.trim()
-        : "";
+        : typeof body.sync_id === "string" && body.sync_id.trim()
+          ? body.sync_id.trim()
+          : headerSyncId.trim();
+
     if (!syncId) {
       return Response.json({ success: false, error: "last_sync_data.syncId must be a non-empty string" }, { status: 400, headers });
     }
@@ -114,15 +154,36 @@ export default async (req: Request) => {
     }
 
     const savedSync = await upsertSessionSync({
-      userId: SESSION_SYNC_USER_ID,
+      userId,
       lastSyncData: completeSyncData,
-      lastActionModule: SESSION_SYNC_ACTION_MODULE,
+      lastActionModule,
+      moduleType,
     });
 
     const savedVessels = Array.isArray(savedSync.lastSyncData.vessels) ? savedSync.lastSyncData.vessels : [];
     if (savedSync.lastSyncData.syncId !== syncId || savedVessels.length !== normalizedVessels.vessels.length) {
       throw new Error("Persisted session sync does not match the submitted v2 payload");
     }
+
+    // Forward to DataBridge if configured, with X-Maritime-Lang and X-Sync-Id
+    await forwardToDataBridgeIfConfigured(
+      {
+        operation: {
+          syncid: syncId,
+          user_id: userId,
+          module_type: moduleType,
+          last_sync_data: completeSyncData,
+        },
+      },
+      syncId,
+      maritimeLang,
+    );
+
+    const responseHeaders = {
+      ...headers,
+      "X-Maritime-Lang": maritimeLang,
+      "X-Sync-Id": syncId,
+    };
 
     return Response.json({
       ...savedSync.lastSyncData,
@@ -131,19 +192,22 @@ export default async (req: Request) => {
       vessel_count: savedVessels.length,
       session_sync: {
         user_id: savedSync.userId,
+        sync_id: savedSync.syncId,
+        module_type: savedSync.moduleType || moduleType,
         last_sync_data: savedSync.lastSyncData,
         vessel_count: savedVessels.length,
         last_action_module: savedSync.lastActionModule,
         updated_at: savedSync.updatedAt,
       },
-    }, { status: 200, headers });
-  } catch (error) {
+    }, { status: 200, headers: responseHeaders });
+  } catch (error: any) {
     if (error instanceof SyntaxError) {
       return Response.json({ success: false, error: "Invalid JSON body" }, { status: 400, headers });
     }
 
     console.error("[session-sync] Core PRO matching sync failed.", error);
-    return Response.json({ success: false, error: "Session sync failed" }, { status: 500, headers });
+    const errorDetails = error?.message || "Session sync failed";
+    return Response.json({ success: false, error: errorDetails }, { status: 500, headers });
   }
 };
 

@@ -124,13 +124,16 @@ export const pdaEstimations = pgTable(
 export const sessionSync = pgTable(
   "session_sync",
   {
-    userId: text("user_id").primaryKey(),
+    userId: text("user_id").notNull(),
     syncId: text("sync_id").notNull(),
+    moduleType: text("module_type").default("CORE_PRO_MATCHING").notNull(),
     lastSyncData: jsonb("last_sync_data").notNull(),
-    lastActionModule: text("last_action_module").notNull(),
+    lastActionModule: text("last_action_module").default("CORE_PRO_MATCHING").notNull(),
     updatedAt: updatedAt(),
   },
   (table) => [
+    uniqueIndex("session_sync_sync_id_module_type_uidx").on(table.syncId, table.moduleType),
+    index("session_sync_user_id_idx").on(table.userId),
     check("session_sync_payload_object_check", sql`jsonb_typeof(${table.lastSyncData}) = 'object'`),
   ],
 );

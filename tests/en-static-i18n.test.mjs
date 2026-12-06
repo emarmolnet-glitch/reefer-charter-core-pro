@@ -64,6 +64,20 @@ test('1. public/js_translations/en.js exists, is valid executable JS and strictl
     ['EXPEDIENTE:', 'DOSSIER:'],
     ['Idioma', 'Language'],
     ['Confort Visual', 'Visual Comfort'],
+    ['Mapa', 'Map'],
+    ['Calculadora', 'Calculator'],
+    ['Decisiones', 'Decisions'],
+    ['Compatibilidad', 'Compatibility'],
+    ['Densidad', 'Density'],
+    ['Auditoría', 'Audit'],
+    ['Introduce costes, consumo (VLSFO/HFO) y tiempos de puerto.', 'Enter costs, consumption (VLSFO/HFO) and port times.'],
+    ['TERMÓMETRO DE NEGOCIACIÓN', 'NEGOTIATION THERMOMETER'],
+    ['BUFFER OPERATIVO AUTOMÁTICO', 'AUTOMATIC OPERATIONAL BUFFER'],
+    ['Impacto Meteoceánico', 'Meteoceanic Impact'],
+    ['GENERADOR DE CLAUSULAS FIXTURE RECAP', 'FIXTURE RECAP CLAUSE GENERATOR'],
+    ['La acción terminó de ejecutarse.', 'The action finished executing.'],
+    ['Estrategia de Navegación', 'Navigation Strategy'],
+    ['2. Especificaciones del Buque y Carga / Ship Requirements', '2. Operations / Ship Requirements'],
   ];
 
   for (const [esKey, enExpected] of strictOverrides) {
@@ -106,6 +120,9 @@ test('2. tr() handles fixed entries, ALL-CAPS, dynamic reefer patterns in "en" a
   assert.equal(tr('ECO-SPEED · Sin scrubber', 'en'), 'ECO-SPEED · No scrubber');
   assert.equal(tr('ECO-SPEED · Con scrubber', 'en'), 'ECO-SPEED · With scrubber');
   assert.equal(tr('Rotura de cadena de frío', 'en'), 'Cold Chain Failure');
+  assert.equal(tr('⚡ Buque auto-dimensionado a 12500 DWT según requerimientos volumétricos (Reefer).', 'en'), '⚡ Vessel auto-sized to 12500 DWT based on volumetric requirements (Reefer).');
+  assert.equal(tr('⚡ Buque auto-dimensionado a 8000 DWT según exigencias volumétricas.', 'en'), '⚡ Vessel auto-sized to 8000 DWT based on volumetric requirements.');
+  assert.equal(tr('Escenario preventivo para POD (Rotterdam): reservar +2 días por demora portuaria y +5% de bunker. Sugerencia: incorporar BAF y definir WWD/WIPON-WIBON antes de cerrar el Fixture Recap.', 'en'), 'Preventive scenario for POD (Rotterdam): reserve +2 days for port demurrage and +5% bunker. Suggestion: incorporate BAF and define WWD/WIPON-WIBON before finalizing the Fixture Recap.');
 
   // Preserved in 'es' and 'fr'
   assert.equal(tr('Armador', 'es'), 'Armador');
@@ -327,4 +344,85 @@ test('6. Outgoing DataBridge fetch calls send X-Maritime-Lang and uiLanguage', a
   const parsedBody = JSON.parse(interceptedRequest.init.body);
   assert.equal(parsedBody.uiLanguage, 'en', 'uiLanguage must be propagated in JSON body');
   assert.equal(parsedBody.lang, 'en', 'lang must be propagated in JSON body');
+});
+
+// 7. Test session-sync schema and functions use non-unique user_id index and ON CONFLICT (sync_id, module_type)
+test('7. session-sync schema, db/index.ts, and netlify/functions use non-unique user_id index and ON CONFLICT (sync_id, module_type)', async () => {
+  const dbIndexSource = readFileSync(path.join(rootDir, 'db', 'index.ts'), 'utf8');
+  const dbSessionSyncSource = readFileSync(path.join(rootDir, 'db', 'session-sync.ts'), 'utf8');
+  const sessionSyncFnSource = readFileSync(path.join(rootDir, 'netlify', 'functions', 'session-sync.ts'), 'utf8');
+  const dbSchemaSource = readFileSync(path.join(rootDir, 'db', 'schema.ts'), 'utf8');
+
+  // Verify conditional drop of session_sync_pkey in db/index.ts (only if definition has user_id)
+  assert.match(dbIndexSource, /DO \$\$[\s\S]*?WHERE c\.conname = 'session_sync_pkey'[\s\S]*?pg_get_constraintdef\(c\.oid\) ILIKE '%user_id%'[\s\S]*?ALTER TABLE session_sync DROP CONSTRAINT session_sync_pkey/);
+
+  // Verify dropping isolated unique constraints on user_id or ref_id
+  assert.match(dbIndexSource, /DROP CONSTRAINT IF EXISTS session_sync_user_id_key/);
+  assert.match(dbIndexSource, /DROP CONSTRAINT IF EXISTS session_sync_ref_id_key/);
+
+  // Verify non-unique user_id index and unique (sync_id, module_type) index
+  assert.match(dbIndexSource, /CREATE INDEX IF NOT EXISTS "session_sync_user_id_idx"\s+ON "session_sync" \("user_id"\)/);
+  assert.match(dbIndexSource, /CREATE UNIQUE INDEX IF NOT EXISTS "session_sync_sync_id_module_type_uidx"\s+ON "session_sync" \("sync_id", "module_type"\)/);
+
+  // Verify schema.ts definitions
+  assert.match(dbSchemaSource, /uniqueIndex\("session_sync_sync_id_module_type_uidx"\)\.on\(table\.syncId,\s*table\.moduleType\)/);
+  assert.match(dbSchemaSource, /index\("session_sync_user_id_idx"\)\.on\(table\.userId\)/);
+
+  // Verify upsert in db/session-sync.ts uses ON CONFLICT (sync_id, module_type) DO UPDATE
+  assert.match(dbSessionSyncSource, /ON CONFLICT \(sync_id,\s*module_type\) DO UPDATE/);
+  assert.match(dbSessionSyncSource, /ORDER BY updated_at DESC\s+LIMIT 1/);
+
+  // Verify netlify/functions/session-sync.ts handles headers and avoids opaque 500 errors
+  assert.match(sessionSyncFnSource, /req\.headers\.get\(["']x-maritime-lang["']\)/);
+  assert.match(sessionSyncFnSource, /forwardToDataBridgeIfConfigured/);
+});
+
+// 8. Test Section 2 layout avoids column compression on OPERATIONS / SHIP REQUIREMENTS and ESTRATEGIA DE NAVEGACIÓN
+test('8. Section 2 layout avoids column compression and preserves readable labels', () => {
+  assert.match(indexHtmlSource, /id="vessel-header-title"/);
+  assert.match(indexHtmlSource, /2\.\s*Especificaciones del Buque y Carga \/ Ship Requirements/);
+  // Grid has 6 responsive columns containing navigation strategy and speeds
+  assert.match(indexHtmlSource, /grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6/);
+  assert.match(indexHtmlSource, /id="nav-strategy-eco"/);
+  assert.match(indexHtmlSource, /id="nav-strategy-full"/);
+  assert.match(indexHtmlSource, /id="spd-ballast"/);
+  assert.match(indexHtmlSource, /id="spd-laden"/);
+});
+
+// 9. Test Migration 20261206164619_lyrical_eternity is 100% idempotent and protects session_sync_pkey
+test('9. Migration 20261206164619_lyrical_eternity is 100% idempotent and protects session_sync_pkey', () => {
+  const migrationPath = path.join(
+    rootDir,
+    'netlify',
+    'database',
+    'migrations',
+    '20261206164619_lyrical_eternity',
+    'migration.sql'
+  );
+  assert.ok(existsSync(migrationPath), 'migration.sql must exist');
+  const migrationSql = readFileSync(migrationPath, 'utf8');
+
+  // Verify that there is NO ADD COLUMN without IF NOT EXISTS
+  const bareAddCol = migrationSql.match(/ADD\s+COLUMN\s+(?!IF\s+NOT\s+EXISTS)/i);
+  assert.equal(bareAddCol, null, 'migration.sql must not contain ADD COLUMN without IF NOT EXISTS');
+
+  // Verify that there is NO CREATE INDEX or CREATE UNIQUE INDEX without IF NOT EXISTS
+  const bareCreateIdx = migrationSql.match(/CREATE\s+(UNIQUE\s+)?INDEX\s+(?!IF\s+NOT\s+EXISTS)/i);
+  assert.equal(bareCreateIdx, null, 'migration.sql must not contain CREATE INDEX / CREATE UNIQUE INDEX without IF NOT EXISTS');
+
+  // Verify that DROP CONSTRAINT is conditionally guarded inside DO $$ and checks for user_id
+  assert.match(migrationSql, /DO\s+\$\$[\s\S]*?WHERE\s+c\.conname\s*=\s*'session_sync_pkey'[\s\S]*?pg_get_constraintdef\(c\.oid\)\s+ILIKE\s+'%user_id%'[\s\S]*?ALTER\s+TABLE\s+"session_sync"\s+DROP\s+CONSTRAINT\s+"session_sync_pkey"[\s\S]*?END\s+\$\$;/i);
+
+  // Verify no unguarded DROP CONSTRAINT outside the conditional DO $$ block
+  const strippedDoBlock = migrationSql.replace(/DO\s+\$\$[\s\S]*?END\s+\$\$;/gi, '');
+  assert.equal(
+    /DROP\s+CONSTRAINT/i.test(strippedDoBlock),
+    false,
+    'migration.sql must not contain unguarded DROP CONSTRAINT outside conditional DO $$ block'
+  );
+
+  // Verify specific idempotent statements
+  assert.match(migrationSql, /ALTER\s+TABLE\s+"session_sync"\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+"module_type"/i);
+  assert.match(migrationSql, /CREATE\s+UNIQUE\s+INDEX\s+IF\s+NOT\s+EXISTS\s+"session_sync_sync_id_module_type_uidx"/i);
+  assert.match(migrationSql, /CREATE\s+INDEX\s+IF\s+NOT\s+EXISTS\s+"session_sync_user_id_idx"/i);
 });

@@ -14,6 +14,28 @@ let rafDebounceId = null;
 
 // Dynamic pattern recognizers for maritime/reefer values and concatenations
 export const DYNAMIC_EN_PATTERNS = [
+  // Compound sentences and advisory blocks (must precede single unit substitutions)
+  {
+    regex: /Escenario\s*preventivo\s*para\s*POD\s*\(([^)]+)\):\s*reservar\s*\+(\d+)\s*(?:d[íi]as|days)\s*por\s*demora\s*portuaria\s*y\s*\+(\d+)%\s*de\s*bunker\.\s*Sugerencia:\s*incorporar\s*BAF\s*y\s*definir\s*WWD\/WIPON-WIBON\s*antes\s*de\s*cerrar\s*el\s*Fixture\s*Recap\.?/gi,
+    replace: 'Preventive scenario for POD ($1): reserve +$2 days for port demurrage and +$3% bunker. Suggestion: incorporate BAF and define WWD/WIPON-WIBON before finalizing the Fixture Recap.'
+  },
+  {
+    regex: /Riesgo\s*clim[áa]tico\s*detectado\s*en\s*POD\s*\(([^)]+)\)(?:,\s*con\s*oleaje\s*previsto\s*de\s*hasta\s*([\d.]+)\s*m)?\.\s*Sugerencia:\s*a[ñn]adir\s*cl[áa]usula\s*WWD\s*\(Weather\s*Working\s*Days\)\s*estricta,\s*protecci[óo]n\s*WIPON\/WIBON\s*y\s*BAF\s*para\s*absorber\s*la\s*variaci[óo]n\s*del\s*bunker\.?/gi,
+    replace: 'Weather risk detected at POD ($1)$2. Suggestion: add strict WWD (Weather Working Days) clause, WIPON/WIBON protection and BAF to absorb bunker variation.'
+  },
+  {
+    regex: /⚡?\s*Buque\s*auto-?dimensionado\s*a\s*(-?\d+(?:\.\d+)?)\s*DWT\s*seg[úu]n\s*requerimientos\s*volum[ée]tricos\s*\(Reefer\)\.?/gi,
+    replace: '⚡ Vessel auto-sized to $1 DWT based on volumetric requirements (Reefer).'
+  },
+  {
+    regex: /⚡?\s*Buque\s*auto-?dimensionado\s*a\s*(-?\d+(?:\.\d+)?)\s*DWT\s*seg[úu]n\s*exigencias\s*volum[ée]tricas\.?/gi,
+    replace: '⚡ Vessel auto-sized to $1 DWT based on volumetric requirements.'
+  },
+  {
+    regex: /⚡?\s*Buque\s*auto-?dimensionado\s*a\s*(-?\d+(?:\.\d+)?)\s*DWT/gi,
+    replace: '⚡ Vessel auto-sized to $1 DWT'
+  },
+
   // Transit & Sea/Port breakdown
   {
     regex: /(-?\d+(?:\.\d+)?)\s*d(?:ías)?\s*·\s*Mar\s*(-?\d+(?:\.\d+)?)\s*·\s*Puerto\s*(-?\d+(?:\.\d+)?)/gi,

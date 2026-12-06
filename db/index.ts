@@ -62,14 +62,43 @@ export async function ensureApplicationSchema() {
       ON user_sessions (current_session_ref) WHERE current_session_ref IS NOT NULL;
 
     CREATE TABLE IF NOT EXISTS session_sync (
-      user_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
       sync_id TEXT NOT NULL,
+      module_type TEXT NOT NULL DEFAULT 'CORE_PRO_MATCHING',
       last_sync_data JSONB NOT NULL,
-      last_action_module TEXT NOT NULL,
+      last_action_module TEXT NOT NULL DEFAULT 'CORE_PRO_MATCHING',
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       CONSTRAINT session_sync_payload_object_check
         CHECK (jsonb_typeof(last_sync_data) = 'object')
     );
+
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1
+        FROM pg_constraint c
+        JOIN pg_class t ON c.conrelid = t.oid
+        WHERE c.conname = 'session_sync_pkey'
+          AND t.relname = 'session_sync'
+          AND pg_get_constraintdef(c.oid) ILIKE '%user_id%'
+      ) THEN
+        ALTER TABLE session_sync DROP CONSTRAINT session_sync_pkey;
+      END IF;
+    END $$;
+
+    ALTER TABLE session_sync
+      DROP CONSTRAINT IF EXISTS session_sync_user_id_key;
+
+    ALTER TABLE session_sync
+      DROP CONSTRAINT IF EXISTS session_sync_ref_id_key;
+
+    DROP INDEX IF EXISTS session_sync_user_id_key;
+    DROP INDEX IF EXISTS session_sync_ref_id_key;
+    DROP INDEX IF EXISTS session_sync_user_id_uidx;
+    DROP INDEX IF EXISTS session_sync_ref_id_uidx;
+
+    CREATE INDEX IF NOT EXISTS "session_sync_user_id_idx"
+      ON "session_sync" ("user_id");
 
     ALTER TABLE session_sync
       DROP CONSTRAINT IF EXISTS session_sync_vessel_array_check;
@@ -78,10 +107,27 @@ export async function ensureApplicationSchema() {
       ALTER COLUMN user_id TYPE TEXT USING user_id::text;
 
     ALTER TABLE session_sync
-      ADD COLUMN IF NOT EXISTS last_action_module TEXT;
+      ADD COLUMN IF NOT EXISTS last_action_module TEXT DEFAULT 'CORE_PRO_MATCHING';
+
+    ALTER TABLE session_sync
+      ADD COLUMN IF NOT EXISTS module_type TEXT DEFAULT 'CORE_PRO_MATCHING';
 
     ALTER TABLE session_sync
       ADD COLUMN IF NOT EXISTS sync_id TEXT;
+
+    UPDATE session_sync
+    SET
+      module_type = COALESCE(NULLIF(BTRIM(module_type), ''), last_action_module, 'CORE_PRO_MATCHING'),
+      last_action_module = COALESCE(NULLIF(BTRIM(last_action_module), ''), module_type, 'CORE_PRO_MATCHING');
+
+    -- Remove any duplicate (sync_id, module_type) rows before unique index creation
+    DELETE FROM session_sync a USING session_sync b
+    WHERE a.ctid < b.ctid
+      AND a.sync_id = b.sync_id
+      AND COALESCE(a.module_type, a.last_action_module) = COALESCE(b.module_type, b.last_action_module);
+
+    CREATE UNIQUE INDEX IF NOT EXISTS "session_sync_sync_id_module_type_uidx"
+      ON "session_sync" ("sync_id", "module_type");
 
     UPDATE session_sync
     SET
