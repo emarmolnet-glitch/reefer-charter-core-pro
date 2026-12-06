@@ -603,8 +603,10 @@ async function requestAssistantResponse(userText, historyElement, signal, attach
       const formData = new FormData();
       const sanitized = sanitizePayloadForAI(requestPayload);
       sanitized.uiLanguage = uiLanguage;
+      sanitized.lang = uiLanguage;
       formData.append("body", JSON.stringify(sanitized));
       formData.append("uiLanguage", uiLanguage);
+      formData.append("lang", uiLanguage);
 
       attachedFiles.forEach((file, index) => {
         formData.append(`documento_${index}`, file);
@@ -612,6 +614,9 @@ async function requestAssistantResponse(userText, historyElement, signal, attach
 
       response = await fetch(endpointUrl, {
         method: "POST",
+        headers: {
+          "X-Maritime-Lang": uiLanguage,
+        },
         body: formData,
         signal,
       });
@@ -620,13 +625,18 @@ async function requestAssistantResponse(userText, historyElement, signal, attach
       sanitizedPayload.contexto = sanitizeAiContextValue(collectChatContext());
       if (sanitizedPayload.contexto && typeof sanitizedPayload.contexto === "object") {
         sanitizedPayload.contexto.uiLanguage = uiLanguage;
+        sanitizedPayload.contexto.lang = uiLanguage;
       }
       sanitizedPayload.mensaje = userText;
       sanitizedPayload.uiLanguage = uiLanguage;
+      sanitizedPayload.lang = uiLanguage;
 
       response = await fetch(endpointUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Maritime-Lang": uiLanguage,
+        },
         body: JSON.stringify(sanitizedPayload),
         signal,
       });

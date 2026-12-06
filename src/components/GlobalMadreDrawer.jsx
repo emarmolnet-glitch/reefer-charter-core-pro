@@ -582,10 +582,14 @@ async function playNeuralMotherVoice(textToSpeak) {
     if (!textToSpeak) return null;
     try {
         const databridgeUrl = (typeof window !== 'undefined' && window.DATABRIDGE_API_URL) ? window.DATABRIDGE_API_URL : 'https://calm-shortbread-55bcfc.netlify.app';
+        const activeLang = (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : 'es';
         const response = await fetch(`${databridgeUrl}/.netlify/functions/madre-voice`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: textToSpeak })
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Maritime-Lang': activeLang
+            },
+            body: JSON.stringify({ text: textToSpeak, lang: activeLang, uiLanguage: activeLang })
         });
         const contentType = response.headers.get("content-type") || response.headers.get("Content-Type");
         if (contentType && contentType.includes("application/json")) {
@@ -1631,6 +1635,10 @@ export function GlobalMadreDrawer({
           },
         };
 
+        const activeLang = (typeof window !== "undefined" && typeof window.getActiveLanguage === "function") ? window.getActiveLanguage() : "es";
+        outgoingPayload.uiLanguage = activeLang;
+        outgoingPayload.lang = activeLang;
+
         try {
           const res = await fetch(MADRE_API_ENDPOINT && (typeof window !== "undefined" && window.DATABRIDGE_API_URL ? `${databridgeUrl}/.netlify/functions/madre-chat` : MADRE_API_ENDPOINT), {
             method: "POST",
@@ -1638,6 +1646,7 @@ export function GlobalMadreDrawer({
             headers: {
               "Content-Type": "application/json",
               "Accept": "application/json",
+              "X-Maritime-Lang": activeLang,
             },
             body: JSON.stringify(outgoingPayload),
           });
@@ -1692,12 +1701,17 @@ export function GlobalMadreDrawer({
           },
         };
 
+        const activeLang2 = (typeof window !== "undefined" && typeof window.getActiveLanguage === "function") ? window.getActiveLanguage() : "es";
+        outgoingPayload.uiLanguage = activeLang2;
+        outgoingPayload.lang = activeLang2;
+
         const res = await fetch(MADRE_API_ENDPOINT && (typeof window !== "undefined" && window.DATABRIDGE_API_URL ? `${databridgeUrl}/.netlify/functions/madre-chat` : MADRE_API_ENDPOINT), {
           method: "POST",
           mode: "cors",
           headers: {
             "Content-Type": "application/json",
             "Accept": "application/json",
+            "X-Maritime-Lang": activeLang2,
           },
           body: JSON.stringify(outgoingPayload),
         });
