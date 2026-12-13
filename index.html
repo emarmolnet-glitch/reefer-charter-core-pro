@@ -9450,7 +9450,8 @@
         /* Ocultación visual estricta en el menú lateral izquierdo */
         #app-navigation-sidebar #tab-btn-forwarders,
         #app-navigation-sidebar #tab-btn-gencon,
-        #app-navigation-sidebar #btn-market-report-nav {
+        #app-navigation-sidebar #btn-market-report-nav,
+        #app-navigation-sidebar #btn-toggle-databridge {
             display: none !important;
         }
 
@@ -10197,13 +10198,15 @@
                     </div>
                 </div>
 
-                <!-- Data Bridge -->
+                <!-- Data Bridge (Oculto en panel lateral izquierdo) -->
                 <a
                     id="btn-toggle-databridge"
                     href="https://calm-shortbread-55bcfc.netlify.app/"
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="sidebar-nav-item flex items-center h-9 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left"
+                    class="sidebar-nav-item flex items-center h-9 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left hidden"
+                    style="display: none !important;"
+                    hidden
                     title="Data Bridge"
                     aria-label="Data Bridge"
                     onclick="handleEcosystemLinkClick(event, 'https://calm-shortbread-55bcfc.netlify.app/')"
@@ -24445,12 +24448,15 @@ function createRouteAnchorElement(type) {
             if (!btn || !icon || !label) return;
 
             if (hasPendingFrozenReport()) {
-                btn.setAttribute('class', 'tools-dropdown-action bg-emerald-600 text-white');
+                btn.setAttribute('class', 'tools-dropdown-action bg-emerald-600 text-white hidden');
                 btn.setAttribute('title', 'Recibir Informe (Informe listo)');
                 btn.setAttribute('aria-label', 'Recibir Informe (Informe listo)');
+                btn.style.display = 'none';
                 icon.setAttribute('class', 'header-utility-icon');
                 label.textContent = 'Recibir Informe (Informe listo)';
             } else {
+                btn.setAttribute('class', 'tools-dropdown-action hidden');
+                btn.style.display = 'none';
                 label.textContent = 'Data Bridge';
             }
         }
@@ -69697,8 +69703,8 @@ Compara el documento suministrado (que puede ser un contrato, carta de crédito 
             
             // Check if we are running in an Electron environment with our API exposed
             if (window.dataBridgeAPI) {
-                // Reveal the toggle button
-                if (btn) btn.classList.remove('hidden');
+                // Keep the toggle button hidden in the left sidebar
+                if (btn) btn.classList.add('hidden');
                 
                 // Subscribe to the visibility changes sent from the Electron main process
                 window.dataBridgeAPI.onVisibilityChange((isVisible) => {
@@ -69708,8 +69714,8 @@ Compara el documento suministrado (que puede ser un contrato, carta de crédito 
                 // Request the initial visibility status on load
                 window.dataBridgeAPI.requestVisibilityStatus();
             } else {
-                // Reveal the toggle button in the browser (Netlify/web)
-                if (btn) btn.classList.remove('hidden');
+                // Keep the toggle button hidden in the left sidebar
+                if (btn) btn.classList.add('hidden');
                 // Ensure initial button state is inactive
                 updateDataBridgeButtonState(false);
             }
@@ -70410,14 +70416,16 @@ Compara el documento suministrado (que puede ser un contrato, carta de crédito 
             if (!btn || !icon) return;
 
             if (isVisible) {
-                btn.setAttribute('class', 'tools-dropdown-action');
+                btn.setAttribute('class', 'tools-dropdown-action hidden');
                 btn.setAttribute('title', 'Abrir Data Bridge');
                 btn.setAttribute('aria-label', 'Abrir Data Bridge');
+                btn.style.display = 'none';
                 icon.setAttribute('class', 'header-utility-icon');
             } else {
-                btn.setAttribute('class', 'tools-dropdown-action');
+                btn.setAttribute('class', 'tools-dropdown-action hidden');
                 btn.setAttribute('title', 'Abrir Data Bridge');
                 btn.setAttribute('aria-label', 'Abrir Data Bridge');
+                btn.style.display = 'none';
                 icon.setAttribute('class', 'header-utility-icon');
             }
 
