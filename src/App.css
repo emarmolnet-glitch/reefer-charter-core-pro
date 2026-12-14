@@ -37,3 +37,143 @@
 .header-actions-right {
   display: flex !important;
 }
+
+/* Cabecera corporativa unificada (#0B1F3A) */
+header.app-header {
+  background-color: #0B1F3A !important;
+  height: 56px !important;
+  min-height: 56px !important;
+  max-height: 56px !important;
+  border-bottom: 1px solid #1E293B !important;
+}
+
+header.app-header .reefer-header-title {
+  color: #FFFFFF !important;
+  -webkit-text-fill-color: #FFFFFF !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em !important;
+}
+
+header.app-header .reefer-header-pro-badge {
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
+  color: #0B1F3A !important;
+  -webkit-text-fill-color: #0B1F3A !important;
+  font-weight: 800 !important;
+  font-size: 10px !important;
+  padding: 2px 6px !important;
+  border-radius: 9999px !important;
+  line-height: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+header.app-header #connection-status-root,
+#connection-status-root {
+  display: none !important;
+}
+
+header.app-header #btn-open-faq-modal,
+#btn-open-faq-modal {
+  display: none !important;
+}
+
+/* Controles, inputs y buscador en Header (#0B1F3A) con máxima especificidad */
+body.theme-light header.app-header #header-vessel-search-container,
+body.theme-light header.app-header #header-voyage-ref-container,
+header.app-header #header-vessel-search-container,
+header.app-header #header-voyage-ref-container,
+#header-vessel-search-container,
+#header-voyage-ref-container {
+  background: rgba(255, 255, 255, 0.08) !important;
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  color: #F8FAFC !important;
+}
+
+body.theme-light header.app-header #header-vessel-search-container:focus-within,
+body.theme-light header.app-header #header-voyage-ref-container:focus-within,
+header.app-header #header-vessel-search-container:focus-within,
+header.app-header #header-voyage-ref-container:focus-within {
+  border-color: rgba(255, 255, 255, 0.35) !important;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25) !important;
+}
+
+body.theme-light header.app-header input#header-vessel-search-input,
+body.theme-light header.app-header input#quick-ref,
+header.app-header input#header-vessel-search-input,
+header.app-header input#quick-ref,
+header.app-header #header-vessel-search-container input,
+header.app-header #header-voyage-ref-container input,
+#header-vessel-search-input,
+#quick-ref {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  color: #F8FAFC !important;
+  -webkit-text-fill-color: #F8FAFC !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+body.theme-light header.app-header input#header-vessel-search-input::placeholder,
+body.theme-light header.app-header input#quick-ref::placeholder,
+header.app-header input#header-vessel-search-input::placeholder,
+header.app-header input#quick-ref::placeholder,
+#header-vessel-search-input::placeholder,
+#quick-ref::placeholder {
+  color: #94A3B8 !important;
+  -webkit-text-fill-color: #94A3B8 !important;
+  opacity: 1 !important;
+}
+
+header.app-header #header-vessel-search-container svg,
+header.app-header #header-voyage-ref-container i {
+  color: #94A3B8 !important;
+}
+
+header.app-header #header-voyage-ref-container .header-ref-label,
+header.app-header #header-voyage-ref-container span:not(#quick-ref) {
+  background: rgba(255, 255, 255, 0.12) !important;
+  background-color: rgba(255, 255, 255, 0.12) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  color: #E2E8F0 !important;
+  -webkit-text-fill-color: #E2E8F0 !important;
+}
+
+header.app-header #header-vessel-search-btn {
+  background: rgba(255, 255, 255, 0.12) !important;
+  background-color: rgba(255, 255, 255, 0.12) !important;
+  color: #E2E8F0 !important;
+  -webkit-text-fill-color: #E2E8F0 !important;
+  transition: background 0.15s ease, color 0.15s ease !important;
+}
+
+header.app-header #header-vessel-search-btn:hover {
+  background: rgba(255, 255, 255, 0.2) !important;
+  background-color: rgba(255, 255, 255, 0.2) !important;
+  color: #FFFFFF !important;
+  -webkit-text-fill-color: #FFFFFF !important;
+}
+
+/* Footer corporativo unificado */
+footer.app-footer,
+.app-footer {
+  border: none !important;
+  border-top: 1px solid #1E293B !important;
+  background: #0B1F3A !important;
+  background-color: #0B1F3A !important;
+  color: #E2E8F0 !important;
+}
+
+footer.app-footer .footer-copyright,
+footer.app-footer .footer-copyright * {
+  color: #E2E8F0 !important;
+}
+
+footer.app-footer .footer-technical,
+footer.app-footer .footer-technical * {
+  color: #94A3B8 !important;
+}
