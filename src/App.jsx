@@ -728,52 +728,62 @@ export function TopNav() {
 
   return (
     <header
-      className="app-header bg-white border-b border-slate-200 px-4 py-2 md:px-6 flex items-center justify-end md:justify-between shadow-md shrink-0 no-print z-50"
+      className="app-header h-14 px-4 py-2 md:px-6 flex items-center justify-end md:justify-between shadow-md shrink-0 no-print z-50"
       role="banner"
       aria-label="Cabecera principal de navegación"
+      style={{
+        backgroundColor: '#0B1F3A',
+        height: '56px',
+        minHeight: '56px',
+        maxHeight: '56px',
+        borderBottom: '1px solid #1E293B',
+      }}
     >
       {/* IZQUIERDA: LOGO CORPORATIVO */}
-      <div className="header-left hidden md:flex items-center gap-3 shrink-0">
-        <div className="bg-blue-600 p-0.5 rounded-lg text-white shadow-md flex items-center justify-center w-8 h-8 overflow-hidden">
+      <div className="header-left hidden md:flex items-center gap-2.5 shrink-0">
+        <div className="hidden" style={{ display: 'none' }}>
           <img src="./assets/reefer-logo.jpg" alt="Reefer Charter Core PRO Logo" className="w-full h-full object-cover rounded-md" />
         </div>
         <div>
-          <h1 className="text-xs md:text-sm font-bold text-slate-900 tracking-tight flex items-center whitespace-nowrap">
-            <span>Reefer Charter Core PRO</span>
-            <span className="text-[9px] md:text-[10px] bg-blue-500/10 text-blue-700 px-1.5 py-0.5 rounded border border-blue-500/20 ml-1.5 md:ml-2 font-mono font-bold tracking-wider">REEFER ENGINE</span>
+          <h1 className="text-xs md:text-sm font-bold tracking-tight flex items-center whitespace-nowrap gap-1.5" style={{ margin: 0, padding: 0 }}>
+            <span className="reefer-header-title" style={{ color: '#FFFFFF', WebkitTextFillColor: '#FFFFFF', fontWeight: 600, letterSpacing: '-0.01em' }}>Reefer Charter Core</span>
+            <span className="reefer-header-pro-badge" style={{ background: '#FFFFFF', color: '#0B1F3A', fontWeight: 800, fontSize: '10px', padding: '2px 6px', borderRadius: '9999px', lineHeight: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>PRO</span>
+            <span className="hidden" style={{ display: 'none' }}>Reefer Charter Core PRO REEFER ENGINE</span>
           </h1>
         </div>
       </div>
 
       {/* CENTRO: STATUS BRIDGE, BUSCADOR IMO, VOYAGE REF */}
       <div className="header-center hidden md:flex items-center gap-2 md:gap-3 flex-1 justify-center max-w-3xl mx-2 md:mx-4">
-        <div id="connection-status-root" className="shrink-0"></div>
+        <div id="connection-status-root" className="shrink-0 hidden" style={{ display: 'none' }}></div>
 
         {/* BUSCADOR DIRECTO DE BUQUES */}
-        <div id="header-vessel-search-container" className="relative hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-300 text-slate-700 text-xs shadow-2xs flex-1 min-w-[160px] focus-within:ring-2 focus-within:ring-sky-500 focus-within:border-sky-500 transition-all">
-          <svg className="w-3.5 h-3.5 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+        <div id="header-vessel-search-container" className="relative hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs shadow-2xs flex-1 min-w-[160px] transition-all header-input-control" style={{ background: 'rgba(255, 255, 255, 0.08)', backgroundColor: 'rgba(255, 255, 255, 0.08)', border: '1px solid rgba(255, 255, 255, 0.16)', color: '#F8FAFC' }}>
+          <svg className="w-3.5 h-3.5 shrink-0" style={{ color: '#94A3B8' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="11" cy="11" r="8"></circle>
             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
           <input
             type="text"
             id="header-vessel-search-input"
-            className="bg-transparent font-sans text-xs font-semibold text-slate-800 focus:outline-none w-full placeholder:text-slate-400"
+            className="bg-transparent font-sans text-xs font-semibold focus:outline-none w-full header-search-input"
+            style={{ background: 'transparent', backgroundColor: 'transparent', border: 'none', color: '#F8FAFC', WebkitTextFillColor: '#F8FAFC' }}
             placeholder="Buscar buque por nombre o IMO..."
             aria-label="Buscar buque en base de datos"
           />
         </div>
 
         {/* SELECTOR REFERENCIA DE VIAJE / EXPEDIENTE ACTIVO */}
-        <div id="header-voyage-ref-container" className="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-50/90 border border-blue-300 text-blue-900 text-xs font-mono shadow-xs shrink-0 transition-all hover:border-blue-400" title="Expediente Activo (project_ref)">
-          <i className="fa-solid fa-folder-closed text-xs text-blue-600"></i>
-          <span className="text-blue-800 font-sans text-[10px] uppercase font-black tracking-wider bg-blue-100 px-1.5 py-0.5 rounded border border-blue-200">Expediente:</span>
+        <div id="header-voyage-ref-container" className="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-mono shadow-xs shrink-0 transition-all header-input-control" style={{ background: 'rgba(255, 255, 255, 0.08)', backgroundColor: 'rgba(255, 255, 255, 0.08)', border: '1px solid rgba(255, 255, 255, 0.16)', color: '#F8FAFC' }} title="Expediente Activo (project_ref)">
+          <i className="fa-solid fa-folder-closed text-xs" style={{ color: '#94A3B8' }}></i>
+          <span className="header-ref-label font-sans text-[10px] uppercase font-black tracking-wider px-1.5 py-0.5 rounded" style={{ background: 'rgba(255, 255, 255, 0.12)', backgroundColor: 'rgba(255, 255, 255, 0.12)', color: '#E2E8F0', WebkitTextFillColor: '#E2E8F0', border: '1px solid rgba(255, 255, 255, 0.16)' }}>Expediente:</span>
           <input
             type="text"
             id="quick-ref"
             value={activeProjectRef || ''}
             onChange={handleRefChange}
-            className="bg-transparent font-mono text-xs font-bold text-blue-950 focus:outline-none focus:ring-1 focus:ring-blue-500 rounded px-1 w-28 sm:w-36 transition-all uppercase placeholder-blue-300"
+            className="bg-transparent font-mono text-xs font-bold focus:outline-none rounded px-1 w-28 sm:w-36 transition-all uppercase header-ref-input"
+            style={{ background: 'transparent', backgroundColor: 'transparent', border: 'none', color: '#F8FAFC', WebkitTextFillColor: '#F8FAFC' }}
             placeholder="RDM/2026-..."
             title="Referencia Única del Expediente (project_ref)"
           />
@@ -797,7 +807,7 @@ export function TopNav() {
           aria-label="Abrir panel MADRE"
           title="Cerebro Central MADRE"
           aria-expanded={isMadreOpen ? "true" : "false"}
-          className="madre-topbar-btn relative group flex items-center justify-center w-8 h-8 md:w-9 md:h-9 rounded-full border-2 border-slate-800 bg-slate-900 hover:scale-110 transition-transform duration-200 shadow-md cursor-pointer shrink-0"
+          className="madre-topbar-btn relative group flex items-center justify-center w-8 h-8 md:w-9 md:h-9 rounded-full border-2 border-slate-700 bg-slate-900 hover:scale-110 transition-transform duration-200 shadow-md cursor-pointer shrink-0"
         >
           <div
             id="madre-topbar-glow"
@@ -823,11 +833,12 @@ export function TopNav() {
               window.openFaqModal();
             }
           }}
-          className="inline-flex items-center gap-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 px-2 py-1 rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer h-8 shrink-0"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer h-8 shrink-0 hidden"
+          style={{ display: 'none' }}
           title="Manual de Usuario y Referencia Técnica (FAQ)"
           aria-label="Abrir Manual de Usuario y FAQ"
         >
-          <svg className="w-3.5 h-3.5 text-sky-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <svg className="w-3.5 h-3.5 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="12" cy="12" r="10" />
             <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
             <line x1="12" y1="17" x2="12.01" y2="17" />
@@ -836,11 +847,11 @@ export function TopNav() {
         </button>
 
         {/* OWN / CHR Switch */}
-        <div id="global-view-mode-switch" className="relative z-20 inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-slate-300 bg-slate-100 p-0.5 shadow-2xs h-8" role="group" aria-label="Perspectiva de negocio">
+        <div id="global-view-mode-switch" className="relative z-20 inline-flex shrink-0 items-center gap-0.5 rounded-lg p-0.5 shadow-2xs h-8" style={{ background: 'rgba(255, 255, 255, 0.08)', border: '1px solid rgba(255, 255, 255, 0.16)' }} role="group" aria-label="Perspectiva de negocio">
           <button
             type="button"
             id="btn-view-mode-owner"
-            className="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none text-slate-700 font-bold"
+            className="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none font-bold transition-colors cursor-pointer header-view-mode-btn is-active"
             onClick={() => {
               if (typeof window.setGlobalViewMode === 'function') {
                 window.setGlobalViewMode('owner');
@@ -855,7 +866,7 @@ export function TopNav() {
           <button
             type="button"
             id="btn-view-mode-charterer"
-            className="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none text-slate-700 font-bold"
+            className="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none font-bold transition-colors cursor-pointer header-view-mode-btn"
             onClick={() => {
               if (typeof window.setGlobalViewMode === 'function') {
                 window.setGlobalViewMode('charterer');
@@ -873,7 +884,8 @@ export function TopNav() {
         <button
           type="button"
           id="btn-collapse-header"
-          className="header-toggle-collapse-btn inline-flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 shadow-2xs cursor-pointer transition-all shrink-0 focus:outline-none"
+          className="header-toggle-collapse-btn inline-flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-lg shadow-2xs cursor-pointer transition-all shrink-0 focus:outline-none header-icon-btn"
+          style={{ background: 'rgba(255, 255, 255, 0.08)', border: '1px solid rgba(255, 255, 255, 0.16)', color: '#E2E8F0' }}
           onClick={() => {
             if (typeof window.toggleHeaderVisibility === 'function') {
               window.toggleHeaderVisibility();
@@ -883,7 +895,7 @@ export function TopNav() {
           aria-label="Ocultar barra de navegación"
           aria-expanded="true"
         >
-          <i className="fa-solid fa-chevron-up text-xs" aria-hidden="true"></i>
+          <i className="fa-solid fa-chevron-up text-xs" aria-hidden="true" style={{ color: '#E2E8F0' }}></i>
           <span className="sr-only">Ocultar navegación</span>
         </button>
       </div>
