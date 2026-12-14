@@ -2525,10 +2525,24 @@ const fileInput = root.querySelector("#sca-file-input");
     applyPosition();
   };
 
+  const updateToggleChevron = (open) => {
+    const icon = toggleButton.querySelector("svg, i");
+    if (icon) {
+      if (icon.tagName.toLowerCase() === "svg") {
+        icon.innerHTML = open
+          ? '<polyline points="9 18 15 12 9 6"></polyline>'
+          : '<polyline points="15 18 9 12 15 6"></polyline>';
+      } else {
+        icon.className = open ? "fa-solid fa-chevron-right text-xs" : "fa-solid fa-chevron-left text-xs";
+      }
+    }
+  };
+
   const setOpen = (open) => {
     panel.hidden = !open;
     toggleButton.setAttribute("aria-expanded", String(open));
     toggleButton.setAttribute("aria-label", open ? "Ocultar Asistente SeaCharter" : "Abrir Asistente SeaCharter");
+    updateToggleChevron(open);
     if (open) {
       panel.classList.remove("is-minimized");
       minimizeButton.setAttribute("aria-expanded", "true");
@@ -2582,6 +2596,29 @@ const fileInput = root.querySelector("#sca-file-input");
   };
 
   toggleButton.addEventListener("click", () => setOpen(panel.hidden));
+  toggleButton.addEventListener("mouseenter", () => {
+    if (panel.hidden) {
+      setOpen(true);
+    }
+  });
+
+  // Cerrar únicamente al hacer clic fuera del panel y de la pestaña
+  document.addEventListener("pointerdown", (event) => {
+    if (panel.hidden) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (
+      panel.contains(target) ||
+      toggleButton.contains(target) ||
+      target.closest("#sea-assistant-panel") ||
+      target.closest("#sea-assistant-toggle") ||
+      target.closest(".sca-email-modal") ||
+      target.closest("#sea-assistant-ai-switcher")
+    ) {
+      return;
+    }
+    setOpen(false);
+  });
   speechToggle.addEventListener("click", () => setSpeechEnabled(!speechEnabled));
   minimizeButton.addEventListener("click", () => {
     const minimized = panel.classList.toggle("is-minimized");
